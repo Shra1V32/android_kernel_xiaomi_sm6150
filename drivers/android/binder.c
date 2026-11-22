@@ -1287,7 +1287,8 @@ static void binder_transaction_priority(struct task_struct *task,
 		 * SCHED_FIFO, prefer SCHED_FIFO, since it can
 		 * run unbounded, unlike SCHED_RR.
 		 */
-		desired_prio = node_prio;
+		desired_prio.sched_policy = node_prio.sched_policy;
+		desired_prio.prio = node_prio.prio;
 	}
 
 	binder_set_priority(task, desired_prio);
@@ -2914,7 +2915,7 @@ static int binder_proc_transaction(struct binder_transaction *t,
 				    struct binder_thread *thread)
 {
 	struct binder_node *node = t->buffer->target_node;
-	struct binder_priority node_prio;
+	struct binder_priority node_prio = { 0 };
 	bool oneway = !!(t->flags & TF_ONE_WAY);
 	bool pending_async = false;
 
@@ -4525,7 +4526,7 @@ retry:
 		BUG_ON(t->buffer == NULL);
 		if (t->buffer->target_node) {
 			struct binder_node *target_node = t->buffer->target_node;
-			struct binder_priority node_prio;
+			struct binder_priority node_prio = { 0 };
 
 			trd->target.ptr = target_node->ptr;
 			trd->cookie =  target_node->cookie;
