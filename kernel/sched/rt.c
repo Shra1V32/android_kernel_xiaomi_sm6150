@@ -1796,16 +1796,17 @@ static int rt_energy_aware_wake_cpu(struct task_struct *task)
 	bool boost_on_big = sched_boost() == FULL_THROTTLE_BOOST ?
 				  (sched_boost_policy() == SCHED_BOOST_ON_BIG) :
 				  false;
-#ifdef CONFIG_UCLAMP_TASK
-	unsigned long uclamp_min = uclamp_eff_value(task, UCLAMP_MIN);
-
-	if (uclamp_min > tutil)
-		tutil = uclamp_min;
-	if (uclamp_latency_sensitive(task) || uclamp_min >= 512)
-		boost_on_big = true;
-#endif
-
 	rcu_read_lock();
+#ifdef CONFIG_UCLAMP_TASK
+	{
+		unsigned long uclamp_min = uclamp_eff_value(task, UCLAMP_MIN);
+
+		if (uclamp_min > tutil)
+			tutil = uclamp_min;
+		if (uclamp_latency_sensitive(task) || uclamp_min >= 512)
+			boost_on_big = true;
+	}
+#endif
 
 	start_cpu = cpu_rq(smp_processor_id())->rd->min_cap_orig_cpu;
 	if (start_cpu < 0)

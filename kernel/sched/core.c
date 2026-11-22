@@ -5541,7 +5541,6 @@ void sched_set_uclamp_min_atomic(struct task_struct *p,
 {
 	struct rq_flags rf;
 	struct rq *rq;
-	int queued, running;
 
 	if (!static_branch_likely(&sched_uclamp_used))
 		return;
@@ -5549,23 +5548,13 @@ void sched_set_uclamp_min_atomic(struct task_struct *p,
 		value = SCHED_CAPACITY_SCALE;
 
 	rq = task_rq_lock(p, &rf);
-	update_rq_clock(rq);
 	if (p->uclamp_req[UCLAMP_MIN].value == value &&
 	    p->uclamp_req[UCLAMP_MIN].user_defined == user_defined) {
 		task_rq_unlock(rq, p, &rf);
 		return;
 	}
-	queued = task_on_rq_queued(p);
-	running = task_current(rq, p);
-	if (queued)
-		dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_NOCLOCK);
-	if (running)
-		put_prev_task(rq, p);
 	uclamp_se_set(&p->uclamp_req[UCLAMP_MIN], value, user_defined);
-	if (queued)
-		enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
-	if (running)
-		set_curr_task(rq, p);
+	uclamp_rq_reinc_id(rq, p, UCLAMP_MIN);
 	task_rq_unlock(rq, p, &rf);
 }
 EXPORT_SYMBOL_GPL(sched_set_uclamp_min_atomic);
@@ -8765,8 +8754,8 @@ u64 cpu_uclamp_boost_read_u64_wrapper(struct cgroup_subsys_state *css,
 #ifdef CONFIG_UCLAMP_ASSIST
 struct uclamp_param {
 	char *name;
-	char uclamp_min[3];
-	char uclamp_max[3];
+	char uclamp_min[8];
+	char uclamp_max[8];
 	u64  uclamp_latency_sensitive;
 	u64  uclamp_boosted;
 	u64  cpu_shares;

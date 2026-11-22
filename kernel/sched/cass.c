@@ -114,19 +114,19 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 	unsigned long p_util, uclamp_max;
 	int cidx = 0, cpu;
 
+	/*
+	 * Find the best CPU to wake @p on. The RCU read lock is needed for
+	 * task_group()/uclamp lookups and idle_get_state().
+	 */
+	rcu_read_lock();
 	/* Get the uclamp-adjusted utilization and latency preference for this task */
 	p_util = uclamp_task_util(p);
 	uclamp_max = uclamp_eff_value(p, UCLAMP_MAX);
 	prefer_perf = (p->flags & PF_PERF_CRITICAL) ||
 		      (uclamp_latency_sensitive(p) &&
-		       (task_group(p)->boosted ||
+		       (uclamp_boosted(p) ||
 			uclamp_eff_value(p, UCLAMP_MIN) > 0));
 	cap_limited = !prefer_perf && uclamp_max < SCHED_CAPACITY_SCALE;
-	/*
-	 * Find the best CPU to wake @p on. The RCU read lock is needed for
-	 * idle_get_state().
-	 */
-	rcu_read_lock();
 	for_each_cpu_and(cpu, &p->cpus_allowed, cpu_active_mask) {
 		/* Use the free candidate slot */
 		struct rq *rq = cpu_rq(cpu);

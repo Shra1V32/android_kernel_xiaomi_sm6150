@@ -2710,34 +2710,16 @@ static inline void uclamp_rq_inc_id(struct rq *rq, struct task_struct *p,
 #ifdef CONFIG_UCLAMP_TASK_GROUP
 static inline bool uclamp_latency_sensitive(struct task_struct *p)
 {
-	struct cgroup_subsys_state *css = task_css(p, cpuset_cgrp_id);
-	struct task_group *tg;
+	struct task_group *tg = task_group(p);
 
-	if (!css)
-		return false;
-
-	if (!strlen(css->cgroup->kn->name))
-		return 0;
-
-	tg = container_of(css, struct task_group, css);
-
-	return tg->latency_sensitive;
+	return tg ? (READ_ONCE(tg->latency_sensitive) != 0) : false;
 }
 
 static inline bool uclamp_boosted(struct task_struct *p)
 {
-	struct cgroup_subsys_state *css = task_css(p, cpuset_cgrp_id);
-	struct task_group *tg;
+	struct task_group *tg = task_group(p);
 
-	if (!css)
-		return false;
-
-	if (!strlen(css->cgroup->kn->name))
-		return 0;
-
-	tg = container_of(css, struct task_group, css);
-
-	return tg->boosted;
+	return tg ? (READ_ONCE(tg->boosted) != 0) : false;
 }
 #else
 static inline bool uclamp_latency_sensitive(struct task_struct *p)
