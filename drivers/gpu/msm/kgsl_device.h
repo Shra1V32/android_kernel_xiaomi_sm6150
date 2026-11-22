@@ -21,6 +21,7 @@
 #include <linux/sched/task.h>
 #include <linux/sched/mm.h>
 
+#include <trace/events/gpu_mem.h>
 #include "kgsl.h"
 #include "kgsl_mmu.h"
 #include "kgsl_pwrctrl.h"
@@ -574,7 +575,11 @@ static inline void kgsl_process_add_stats(struct kgsl_process_private *priv,
 
 	if (ret > atomic64_read(&priv->stats[type].max))
 		atomic64_set(&priv->stats[type].max, ret);
-	add_mm_counter(current->mm, MM_UNRECLAIMABLE, (size >> PAGE_SHIFT));
+	if (current->mm)
+		add_mm_counter(current->mm, MM_UNRECLAIMABLE,
+			(size >> PAGE_SHIFT));
+	if (type == KGSL_MEM_ENTRY_KERNEL && priv->pid)
+		trace_gpu_mem_total(0, pid_nr(priv->pid), ret);
 }
 
 static inline void kgsl_process_sub_stats(struct kgsl_process_private *priv,
@@ -584,7 +589,16 @@ static inline void kgsl_process_sub_stats(struct kgsl_process_private *priv,
 	struct task_struct *task;
 	struct mm_struct *mm;
 
-	atomic64_sub(size, &priv->stats[type].cur);
+	u64 ret = atomic64_sub_return(size, &priv->stats[type].cur);
+
+	if (type == KGSL_MEM_ENTRY_KERNEL && priv->pid)
+		trace_gpu_mem_total(0, pid_nr(priv->pid), ret);
+	if (current->mm && current->group_leader &&
+	    task_pid(current->group_leader) == priv->pid) {
+		add_mm_counter(current->mm, MM_UNRECLAIMABLE,
+			-(size >> PAGE_SHIFT));
+		return;
+	}
 	pid_struct = find_get_pid(pid_nr(priv->pid));
 	if (pid_struct) {
 		task = get_pid_task(pid_struct, PIDTYPE_PID);

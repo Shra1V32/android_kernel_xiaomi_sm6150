@@ -23,6 +23,7 @@
 #include <linux/ratelimit.h>
 #include <linux/bitfield.h>
 
+#include <trace/events/gpu_mem.h>
 #include "kgsl.h"
 #include "kgsl_sharedmem.h"
 #include "kgsl_device.h"
@@ -556,6 +557,8 @@ static void kgsl_page_alloc_free(struct kgsl_memdesc *memdesc)
 		atomic_long_sub(memdesc->size, &kgsl_driver.stats.page_alloc);
 		atomic_long_sub(memdesc->size,
 			&kgsl_driver.stats.page_free_pending);
+		trace_gpu_mem_total(0, 0,
+			atomic_long_read(&kgsl_driver.stats.page_alloc));
 	}
 }
 
@@ -1016,6 +1019,8 @@ kgsl_sharedmem_page_alloc_user(struct kgsl_memdesc *memdesc,
 
 	KGSL_STATS_ADD(memdesc->size, &kgsl_driver.stats.page_alloc,
 		&kgsl_driver.stats.page_alloc_max);
+	trace_gpu_mem_total(0, 0,
+		atomic_long_read(&kgsl_driver.stats.page_alloc));
 
 done:
 	if (!(memdesc->flags & KGSL_MEMFLAGS_SECURE))

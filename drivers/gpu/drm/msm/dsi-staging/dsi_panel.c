@@ -793,7 +793,7 @@ error:
 
 static u32 dsi_panel_get_backlight(struct dsi_panel *panel)
 {
-	u32 bl_level;
+	u32 bl_level = panel->bl_config.bl_level;
 
 	if (panel->doze_enabled && panel->doze_mode == DSI_DOZE_HBM)
 		bl_level = panel->bl_config.bl_doze_hbm;

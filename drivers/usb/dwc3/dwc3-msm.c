@@ -5053,6 +5053,8 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			mdwc->drd_state = DRD_STATE_IDLE;
 			cancel_delayed_work_sync(&mdwc->sdp_check);
 			dwc3_otg_start_peripheral(mdwc, 0);
+			pm_runtime_suspend(mdwc->dev);
+			work = 1;
 		} else if (!test_bit(B_SUSPEND, &mdwc->inputs)) {
 			dev_dbg(mdwc->dev, "BSUSP !susp\n");
 			mdwc->drd_state = DRD_STATE_PERIPHERAL;
@@ -5142,6 +5144,17 @@ static int dwc3_msm_pm_suspend(struct device *dev)
 	 */
 	if (!dwc->ignore_wakeup_src_in_hostmode || !mdwc->in_host_mode) {
 		if (!atomic_read(&dwc->in_lpm)) {
+			if (!mdwc->vbus_active && !mdwc->in_host_mode &&
+			    mdwc->drd_state == DRD_STATE_IDLE) {
+				ret = dwc3_msm_suspend(mdwc, true, true);
+				if (!ret) {
+					pm_runtime_disable(dev);
+					pm_runtime_set_suspended(dev);
+					pm_runtime_enable(dev);
+					atomic_set(&mdwc->pm_suspended, 1);
+					return 0;
+				}
+			}
 			dev_err(mdwc->dev, "Abort PM suspend!! (USB is outside LPM)\n");
 			return -EBUSY;
 		}

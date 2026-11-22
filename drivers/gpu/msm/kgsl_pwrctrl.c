@@ -171,11 +171,24 @@ static void _ab_buslevel_update(struct kgsl_pwrctrl *pwr,
 static unsigned int _adjust_pwrlevel(struct kgsl_pwrctrl *pwr, int level,
 					struct kgsl_pwr_constraint *pwrc)
 {
+	struct kgsl_device *device = container_of(pwr,
+					struct kgsl_device, pwrctrl);
+	struct devfreq *df = device->pwrscale.devfreqptr;
 	unsigned int max_pwrlevel = max_t(unsigned int, pwr->thermal_pwrlevel,
 					pwr->max_pwrlevel);
 	unsigned int min_pwrlevel = min_t(unsigned int,
 					pwr->thermal_pwrlevel_floor,
 					pwr->min_pwrlevel);
+	if (df && df->min_freq) {
+		unsigned int i;
+		unsigned int df_min_level = pwr->num_pwrlevels - 1;
+
+		for (i = 0; i < pwr->num_pwrlevels - 1; i++) {
+			if (pwr->pwrlevels[i].gpu_freq >= df->min_freq)
+				df_min_level = i;
+		}
+		min_pwrlevel = min_t(unsigned int, min_pwrlevel, df_min_level);
+	}
 
 	/* Ensure that max/min pwrlevels are within thermal max/min limits */
 	max_pwrlevel = min_t(unsigned int, max_pwrlevel,
@@ -683,7 +696,6 @@ static void kgsl_pwrctrl_min_pwrlevel_set(struct kgsl_device *device,
 
 	/* Update the current level using the new limit */
 	kgsl_pwrctrl_pwrlevel_change(device, pwr->active_pwrlevel);
-
 	mutex_unlock(&device->mutex);
 }
 

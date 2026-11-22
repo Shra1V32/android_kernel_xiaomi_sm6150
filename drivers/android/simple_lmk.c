@@ -8,6 +8,7 @@
 #include <linux/freezer.h>
 #include <linux/kthread.h>
 #include <linux/mm.h>
+#include <linux/mm_inline.h>
 #include <linux/mmu_notifier.h>
 #include <linux/moduleparam.h>
 #include <linux/oom.h>
@@ -476,7 +477,11 @@ void simple_lmk_trigger(void)
 static int simple_lmk_vmpressure_cb(struct notifier_block *nb,
 				    unsigned long pressure, void *data)
 {
-	if (pressure >= 90)
+#ifdef CONFIG_LRU_GEN
+	if (lru_gen_enabled())
+		return NOTIFY_OK;
+#endif
+	if (pressure >= 95)
 		simple_lmk_trigger();
 
 	return NOTIFY_OK;
@@ -507,11 +512,11 @@ static int simple_lmk_init_set(const char *val, const struct kernel_param *kp)
 
 	si_meminfo(&i);
 	if (i.totalram << (PAGE_SHIFT-10) > 4096ull * 1024) {
-	  slmk_minfree = 80;
-	  slmk_timeout = 150;
+		slmk_minfree = 128;
+		slmk_timeout = 100;
 	} else {
-	  slmk_minfree = 48;
-	  slmk_timeout = 100;
+		slmk_minfree = 64;
+		slmk_timeout = 100;
 	}
 
 	return 0;

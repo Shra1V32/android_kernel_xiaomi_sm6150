@@ -444,6 +444,11 @@ enum binder_deferred_state {
 struct binder_priority {
 	unsigned int sched_policy;
 	int prio;
+#ifdef CONFIG_UCLAMP_TASK
+	unsigned int uclamp_min;
+	bool uclamp_user_defined;
+	bool has_uclamp;
+#endif
 };
 
 /**
@@ -1171,7 +1176,7 @@ static void binder_do_set_priority(struct task_struct *task,
 	unsigned int policy = desired.sched_policy;
 
 	if (task->policy == policy && task->normal_prio == desired.prio)
-		return;
+		goto set_uclamp;
 
 	has_cap_nice = has_capability_noaudit(task, CAP_SYS_NICE);
 
@@ -1223,6 +1228,18 @@ static void binder_do_set_priority(struct task_struct *task,
 	}
 	if (is_fair_policy(policy))
 		set_user_nice(task, priority);
+set_uclamp:
+#ifdef CONFIG_UCLAMP_TASK
+	if (desired.has_uclamp) {
+		if (verify) {
+			if (desired.uclamp_min > sched_get_uclamp_min_eff(task))
+				sched_set_uclamp_min_atomic(task, desired.uclamp_min, true);
+		} else {
+			sched_set_uclamp_min_atomic(task, desired.uclamp_min,
+						    desired.uclamp_user_defined);
+		}
+	}
+#endif
 }
 
 static void binder_set_priority(struct task_struct *task,
@@ -1250,7 +1267,11 @@ static void binder_transaction_priority(struct task_struct *task,
 	t->set_priority_called = true;
 	t->saved_priority.sched_policy = task->policy;
 	t->saved_priority.prio = task->normal_prio;
-
+#ifdef CONFIG_UCLAMP_TASK
+	t->saved_priority.uclamp_min = task->uclamp_req[UCLAMP_MIN].value;
+	t->saved_priority.uclamp_user_defined = task->uclamp_req[UCLAMP_MIN].user_defined;
+	t->saved_priority.has_uclamp = desired_prio.has_uclamp;
+#endif
 	if (!inherit_rt && is_rt_policy(desired_prio.sched_policy)) {
 		desired_prio.prio = NICE_TO_PRIO(0);
 		desired_prio.sched_policy = SCHED_NORMAL;
@@ -3259,6 +3280,10 @@ static void binder_transaction(struct binder_proc *proc,
 		/* Inherit supported policies for synchronous transactions */
 		t->priority.sched_policy = current->policy;
 		t->priority.prio = current->normal_prio;
+#ifdef CONFIG_UCLAMP_TASK
+		t->priority.uclamp_min = sched_get_uclamp_min_eff(current);
+		t->priority.has_uclamp = (t->priority.uclamp_min > 0);
+#endif
 	} else {
 		/* Otherwise, fall back to the default priority */
 		t->priority = target_proc->default_priority;

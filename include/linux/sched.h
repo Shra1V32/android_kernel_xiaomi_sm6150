@@ -1819,6 +1819,11 @@ extern void sched_set_fifo(struct task_struct *p);
 extern void sched_set_fifo_low(struct task_struct *p);
 extern void sched_set_normal(struct task_struct *p, int nice);
 extern int sched_setattr(struct task_struct *, const struct sched_attr *);
+#ifdef CONFIG_UCLAMP_TASK
+extern unsigned int sched_get_uclamp_min_eff(struct task_struct *p);
+extern void sched_set_uclamp_min_atomic(struct task_struct *p,
+					unsigned int value, bool user_defined);
+#endif
 extern struct task_struct *idle_task(int cpu);
 
 /**

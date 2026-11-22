@@ -60,7 +60,7 @@ unsigned long cass_cpu_util(int cpu, int this_cpu, bool sync)
 static __always_inline
 bool cass_cpu_better(const struct cass_cpu_cand *a,
 		     const struct cass_cpu_cand *b, unsigned long p_util,
-		     int this_cpu, int prev_cpu, bool sync)
+		     int this_cpu, int prev_cpu, bool sync, bool prefer_perf)
 {
 #define cass_cmp(a, b) ({ res = (a) - (b); })
 #define cass_eq(a, b) ({ res = (a) == (b); })
@@ -70,17 +70,23 @@ bool cass_cpu_better(const struct cass_cpu_cand *a,
 	if (cass_cmp(fits_capacity(p_util, a->cap),
 		     fits_capacity(p_util, b->cap)))
 		goto done;
-		
-	/* Prefer the current CPU for sync wakes */
-	if (sync && (cass_eq(a->cpu, this_cpu) || !cass_cmp(b->cpu, this_cpu)))
+
+	/* For boosted/perf-critical tasks, prefer an idle higher-capacity CPU */
+	if (prefer_perf && a->exit_lat && b->exit_lat &&
+	    cass_cmp(a->cap, b->cap))
+		goto done;
+
+	/* Prefer the current CPU for sync wakes unless it traps a boosted task on a little core */
+	if (sync && (!prefer_perf || a->cap == b->cap) &&
+	    (cass_eq(a->cpu, this_cpu) || !cass_cmp(b->cpu, this_cpu)))
 		goto done;
 
 	/* Prefer the CPU with lower relative utilization */
 	if (cass_cmp(b->util, a->util))
 		goto done;
-
-	/* Prefer the CPU with higher idle exit latency */
-	if (cass_cmp(a->exit_lat, b->exit_lat))
+	/* Prefer shallower idle CPU for perf-critical tasks, deeper otherwise */
+	if (prefer_perf ? cass_cmp(b->exit_lat, a->exit_lat)
+			: cass_cmp(a->exit_lat, b->exit_lat))
 		goto done;
 
 	/* Prefer the previous CPU */
@@ -104,13 +110,18 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 	struct cass_cpu_cand cands[2], *best = cands, *curr;
 	int this_cpu = raw_smp_processor_id();
 	struct cpuidle_state *idle_state;
-	bool has_idle = false;
-	unsigned long p_util;
+	bool has_idle = false, prefer_perf, cap_limited;
+	unsigned long p_util, uclamp_max;
 	int cidx = 0, cpu;
 
-	/* Get the utilization for this task */
-	p_util = task_util_est(p);
-
+	/* Get the uclamp-adjusted utilization and latency preference for this task */
+	p_util = uclamp_task_util(p);
+	uclamp_max = uclamp_eff_value(p, UCLAMP_MAX);
+	prefer_perf = (p->flags & PF_PERF_CRITICAL) ||
+		      (uclamp_latency_sensitive(p) &&
+		       (task_group(p)->boosted ||
+			uclamp_eff_value(p, UCLAMP_MIN) > 0));
+	cap_limited = !prefer_perf && uclamp_max < SCHED_CAPACITY_SCALE;
 	/*
 	 * Find the best CPU to wake @p on. The RCU read lock is needed for
 	 * idle_get_state().
@@ -128,11 +139,15 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 		 * only running task.
 		 */
 		if ((sync && cpu == this_cpu && rq->nr_running == 1) || idle_cpu(cpu)) {
+			/* Avoid waking idle Gold cores for uclamp_max-capped background tasks */
+			if (cap_limited && capacity_orig_of(cpu) > uclamp_max &&
+			    best != curr && fits_capacity(p_util, best->cap))
+				continue;
+
 			/* Discard any previous non-idle candidate */
 			if (!has_idle)
 				best = curr;
 			has_idle = true;
-
 			/* Nonzero exit latency indicates this CPU is idle */
 			curr->exit_lat = 1;
 
@@ -176,7 +191,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 		 */
 		if (best == curr ||
 		    cass_cpu_better(curr, best, p_util, this_cpu, prev_cpu,
-				    sync)) {
+				    sync, prefer_perf)) {
 			best = curr;
 			cidx ^= 1;
 		}

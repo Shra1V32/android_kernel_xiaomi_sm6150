@@ -767,7 +767,7 @@ static void set_load_weight(struct task_struct *p)
 static DEFINE_MUTEX(uclamp_mutex);
 
 /* Max allowed minimum utilization */
-unsigned int sysctl_sched_uclamp_util_min = 128;
+unsigned int sysctl_sched_uclamp_util_min = SCHED_CAPACITY_SCALE;
 
 /* Max allowed maximum utilization */
 unsigned int sysctl_sched_uclamp_util_max = SCHED_CAPACITY_SCALE;
@@ -802,7 +802,7 @@ unsigned int sysctl_sched_uclamp_max_filter_divider = 2;
  * This knob will not override the system default sched_util_clamp_min defined
  * above.
  */
-unsigned int sysctl_sched_uclamp_util_min_rt_default = 0;
+unsigned int sysctl_sched_uclamp_util_min_rt_default = 512;
 
 /* All clamps are required to be less or equal than these values */
 static struct uclamp_se uclamp_default[UCLAMP_CNT];
@@ -5252,8 +5252,7 @@ recheck:
 			return -EINVAL;
 	}
 
-	if (attr->sched_flags &
-		~(SCHED_FLAG_RESET_ON_FORK | SCHED_FLAG_RECLAIM))
+	if (attr->sched_flags & ~SCHED_FLAG_ALL)
 		return -EINVAL;
 
 	/*
@@ -5261,55 +5260,55 @@ recheck:
 	 * 1..MAX_USER_RT_PRIO-1, valid priority for SCHED_NORMAL,
 	 * SCHED_BATCH and SCHED_IDLE is 0.
 	 */
-	if ((p->mm && attr->sched_priority > MAX_USER_RT_PRIO-1) ||
-	    (!p->mm && attr->sched_priority > MAX_RT_PRIO-1))
-		return -EINVAL;
-	if ((dl_policy(policy) && !__checkparam_dl(attr)) ||
-	    (rt_policy(policy) != (attr->sched_priority != 0)))
-		return -EINVAL;
+	if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS)) {
+		if ((p->mm && attr->sched_priority > MAX_USER_RT_PRIO-1) ||
+		    (!p->mm && attr->sched_priority > MAX_RT_PRIO-1))
+			return -EINVAL;
+		if ((dl_policy(policy) && !__checkparam_dl(attr)) ||
+		    (rt_policy(policy) != (attr->sched_priority != 0)))
+			return -EINVAL;
+	}
 
 	/*
 	 * Allow unprivileged RT tasks to decrease priority:
 	 */
 	if (user && !capable(CAP_SYS_NICE)) {
-		if (fair_policy(policy)) {
-			if (attr->sched_nice < task_nice(p) &&
-			    !can_nice(p, attr->sched_nice))
+		if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS)) {
+			if (fair_policy(policy)) {
+				if (attr->sched_nice < task_nice(p) &&
+				    !can_nice(p, attr->sched_nice))
+					return -EPERM;
+			}
+
+			if (rt_policy(policy)) {
+				unsigned long rlim_rtprio =
+						task_rlimit(p, RLIMIT_RTPRIO);
+
+				/* Can't set/change the rt policy: */
+				if (policy != p->policy && !rlim_rtprio)
+					return -EPERM;
+
+				/* Can't increase priority: */
+				if (attr->sched_priority > p->rt_priority &&
+				    attr->sched_priority > rlim_rtprio)
+					return -EPERM;
+			}
+
+			/*
+			 * Can't set/change SCHED_DEADLINE policy at all for now
+			 */
+			if (dl_policy(policy))
 				return -EPERM;
+
+			/*
+			 * Treat SCHED_IDLE as nice 20. Only allow a switch to
+			 * SCHED_NORMAL if the RLIMIT_NICE would normally permit it.
+			 */
+			if (idle_policy(p->policy) && !idle_policy(policy)) {
+				if (!can_nice(p, task_nice(p)))
+					return -EPERM;
+			}
 		}
-
-		if (rt_policy(policy)) {
-			unsigned long rlim_rtprio =
-					task_rlimit(p, RLIMIT_RTPRIO);
-
-			/* Can't set/change the rt policy: */
-			if (policy != p->policy && !rlim_rtprio)
-				return -EPERM;
-
-			/* Can't increase priority: */
-			if (attr->sched_priority > p->rt_priority &&
-			    attr->sched_priority > rlim_rtprio)
-				return -EPERM;
-		}
-
-		 /*
-		  * Can't set/change SCHED_DEADLINE policy at all for now
-		  * (safest behavior); in the future we would like to allow
-		  * unprivileged DL tasks to increase their relative deadline
-		  * or reduce their runtime (both ways reducing utilization)
-		  */
-		if (dl_policy(policy))
-			return -EPERM;
-
-		/*
-		 * Treat SCHED_IDLE as nice 20. Only allow a switch to
-		 * SCHED_NORMAL if the RLIMIT_NICE would normally permit it.
-		 */
-		if (idle_policy(p->policy) && !idle_policy(policy)) {
-			if (!can_nice(p, task_nice(p)))
-				return -EPERM;
-		}
-
 		/* Can't change other user's priorities: */
 		if (!check_same_owner(p))
 			return -EPERM;
@@ -5359,12 +5358,14 @@ recheck:
 	 * but store a possible modification of reset_on_fork.
 	 */
 	if (unlikely(policy == p->policy)) {
-		if (fair_policy(policy) && attr->sched_nice != task_nice(p))
-			goto change;
-		if (rt_policy(policy) && attr->sched_priority != p->rt_priority)
-			goto change;
-		if (dl_policy(policy) && dl_param_changed(p, attr))
-			goto change;
+		if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS)) {
+			if (fair_policy(policy) && attr->sched_nice != task_nice(p))
+				goto change;
+			if (rt_policy(policy) && attr->sched_priority != p->rt_priority)
+				goto change;
+			if (dl_policy(policy) && dl_param_changed(p, attr))
+				goto change;
+		}
 		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP)
 			goto change;
 
@@ -5374,7 +5375,7 @@ recheck:
 	}
 change:
 
-	if (user) {
+	if (user && !(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS)) {
 #ifdef CONFIG_RT_GROUP_SCHED
 		/*
 		 * Do not allow realtime tasks into groups that have no runtime
@@ -5417,7 +5418,8 @@ change:
 	 * of a SCHED_DEADLINE task) we need to check if enough bandwidth
 	 * is available.
 	 */
-	if ((dl_policy(policy) || dl_task(p)) && sched_dl_overflow(p, policy, attr)) {
+	if (!(attr->sched_flags & SCHED_FLAG_KEEP_PARAMS) &&
+	    (dl_policy(policy) || dl_task(p)) && sched_dl_overflow(p, policy, attr)) {
 		task_rq_unlock(rq, p, &rf);
 		return -EBUSY;
 	}
@@ -5425,7 +5427,9 @@ change:
 	p->sched_reset_on_fork = reset_on_fork;
 	oldprio = p->prio;
 
-	if (pi) {
+	if (attr->sched_flags & SCHED_FLAG_KEEP_PARAMS) {
+		queue_flags &= ~DEQUEUE_MOVE;
+	} else if (pi) {
 		/*
 		 * Take priority boosted tasks into account. If the new
 		 * effective priority is unchanged, we just store the new
@@ -5520,6 +5524,52 @@ int sched_setattr(struct task_struct *p, const struct sched_attr *attr)
 	return __sched_setscheduler(p, attr, true, true);
 }
 
+#ifdef CONFIG_UCLAMP_TASK
+unsigned int sched_get_uclamp_min_eff(struct task_struct *p)
+{
+	unsigned int val;
+
+	rcu_read_lock();
+	val = uclamp_eff_value(p, UCLAMP_MIN);
+	rcu_read_unlock();
+	return val;
+}
+EXPORT_SYMBOL_GPL(sched_get_uclamp_min_eff);
+
+void sched_set_uclamp_min_atomic(struct task_struct *p,
+				 unsigned int value, bool user_defined)
+{
+	struct rq_flags rf;
+	struct rq *rq;
+	int queued, running;
+
+	if (!static_branch_likely(&sched_uclamp_used))
+		return;
+	if (value > SCHED_CAPACITY_SCALE)
+		value = SCHED_CAPACITY_SCALE;
+
+	rq = task_rq_lock(p, &rf);
+	update_rq_clock(rq);
+	if (p->uclamp_req[UCLAMP_MIN].value == value &&
+	    p->uclamp_req[UCLAMP_MIN].user_defined == user_defined) {
+		task_rq_unlock(rq, p, &rf);
+		return;
+	}
+	queued = task_on_rq_queued(p);
+	running = task_current(rq, p);
+	if (queued)
+		dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_NOCLOCK);
+	if (running)
+		put_prev_task(rq, p);
+	uclamp_se_set(&p->uclamp_req[UCLAMP_MIN], value, user_defined);
+	if (queued)
+		enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
+	if (running)
+		set_curr_task(rq, p);
+	task_rq_unlock(rq, p, &rf);
+}
+EXPORT_SYMBOL_GPL(sched_set_uclamp_min_atomic);
+#endif
 int sched_setattr_nocheck(struct task_struct *p, const struct sched_attr *attr)
 {
 	return __sched_setscheduler(p, attr, false, true);
@@ -8732,15 +8782,28 @@ static void uclamp_set(struct cgroup_subsys_state *css)
 	int i;
 
 	static struct uclamp_param tgts[] = {
-		{"top-app",            "10",  "max",  1, 1, 20480},
-		{"rt",			"0",  "max",  1, 0, 20480},
-		{"nnapi-hal",		"0",  "max",  1, 0, 20480},
-       		{"foreground",          "0",  "max",  1, 0, 20480},
-                {"camera-daemon",      "10",  "max",  1, 1, 20480},
-                {"system",              "0",  "max",  0, 0, 20480},
-                {"dex2oat",             "0",  "60",   0, 0,   512},
-        	{"background",          "0",  "50",   0, 0,  1024},
-        	{"system-background",   "0",  "50",   0, 0,  1024},
+		{"top-app",               "30", "max", 1, 1, 20480},
+		{"display",               "35", "max", 1, 1, 20480},
+		{"systemui",              "25", "max", 1, 1, 16384},
+		{"sstop",                 "20", "max", 1, 1, 16384},
+		{"rt",                    "50", "max", 1, 1, 20480},
+		{"nnapi-hal",              "0", "max", 1, 0, 20480},
+		{"camera-daemon",         "15", "max", 1, 1, 20480},
+		{"foreground_window",     "15", "max", 1, 1, 12288},
+		{"multimedia",             "5", "max", 1, 0, 10240},
+		{"ssfg",                   "5", "max", 1, 0, 10240},
+		{"system",                 "0", "max", 0, 0, 10240},
+		{"foreground",            "10", "max", 1, 0,  8192},
+		{"normal-foreground",      "0", "max", 0, 0,  6144},
+		{"service-foreground",     "0",  "80", 0, 0,  4096},
+		{"system-background",      "0",  "50", 0, 0,  2048},
+		{"background",             "0",  "50", 0, 0,  1024},
+		{"bg",                     "0",  "50", 0, 0,  1024},
+		{"h-background",           "0",  "50", 0, 0,  1024},
+		{"l-background",           "0",  "40", 0, 0,  1024},
+		{"restricted-background",  "0",  "40", 0, 0,  1024},
+		{"log",                    "0",  "40", 0, 0,  1024},
+		{"dex2oat",                "0",  "60", 0, 0,   512},
 	};
 
         if(!css->cgroup->kn)
@@ -9111,6 +9174,32 @@ static struct cftype cpu_files[] = {
 		.name = "rt_period_us",
 		.read_u64 = cpu_rt_period_read_uint,
 		.write_u64 = cpu_rt_period_write_uint,
+	},
+#endif
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	{
+		.name = "uclamp.min",
+		.flags = CFTYPE_NOT_ON_ROOT,
+		.seq_show = cpu_uclamp_min_show,
+		.write = cpu_uclamp_min_write,
+	},
+	{
+		.name = "uclamp.max",
+		.flags = CFTYPE_NOT_ON_ROOT,
+		.seq_show = cpu_uclamp_max_show,
+		.write = cpu_uclamp_max_write,
+	},
+	{
+		.name = "uclamp.latency_sensitive",
+		.flags = CFTYPE_NOT_ON_ROOT,
+		.read_u64 = cpu_uclamp_ls_read_u64,
+		.write_u64 = cpu_uclamp_ls_write_u64,
+	},
+	{
+		.name = "uclamp.boosted",
+		.flags = CFTYPE_NOT_ON_ROOT,
+		.read_u64 = cpu_uclamp_boost_read_u64,
+		.write_u64 = cpu_uclamp_boost_write_u64,
 	},
 #endif
 	{ }	/* Terminate */

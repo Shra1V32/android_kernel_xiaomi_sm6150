@@ -2132,6 +2132,11 @@ static int wma_unified_link_radio_stats_event_handler(void *handle,
 	rs_results->tx_time = radio_stats->tx_time;
 	rs_results->rx_time = radio_stats->rx_time;
 	rs_results->on_time_scan = radio_stats->on_time_scan;
+	if (rs_results->on_time < rs_results->tx_time + rs_results->rx_time +
+				  rs_results->on_time_scan)
+		rs_results->on_time = rs_results->tx_time +
+				      rs_results->rx_time +
+				      rs_results->on_time_scan;
 	rs_results->on_time_nbd = radio_stats->on_time_nbd;
 	rs_results->on_time_gscan = radio_stats->on_time_gscan;
 	rs_results->on_time_roam_scan = radio_stats->on_time_roam_scan;
