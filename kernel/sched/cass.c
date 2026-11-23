@@ -123,10 +123,13 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 	p_util = uclamp_task_util(p);
 	uclamp_max = uclamp_eff_value(p, UCLAMP_MAX);
 	prefer_perf = (p->flags & PF_PERF_CRITICAL) ||
-		      (uclamp_latency_sensitive(p) &&
+		      (p->prio <= DEFAULT_PRIO &&
+		       uclamp_latency_sensitive(p) &&
 		       (uclamp_boosted(p) ||
-			uclamp_eff_value(p, UCLAMP_MIN) > 0));
-	cap_limited = !prefer_perf && uclamp_max < SCHED_CAPACITY_SCALE;
+			uclamp_eff_value(p, UCLAMP_MIN) >= 128));
+	cap_limited = !prefer_perf &&
+		      (uclamp_max < SCHED_CAPACITY_SCALE ||
+		       p->prio >= DEFAULT_PRIO + 6);
 	for_each_cpu_and(cpu, &p->cpus_allowed, cpu_active_mask) {
 		/* Use the free candidate slot */
 		struct rq *rq = cpu_rq(cpu);
@@ -139,9 +142,12 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync)
 		 * only running task.
 		 */
 		if ((sync && cpu == this_cpu && rq->nr_running == 1) || idle_cpu(cpu)) {
-			/* Avoid waking idle Gold cores for uclamp_max-capped background tasks */
-			if (cap_limited && capacity_orig_of(cpu) > uclamp_max &&
-			    best != curr && fits_capacity(p_util, best->cap))
+			/* Avoid waking idle Gold cores for uclamp_max-capped or low-prio background tasks */
+			if (cap_limited && !is_min_capacity_cpu(cpu) &&
+			    best != curr &&
+			    (p->prio >= DEFAULT_PRIO + 6 ||
+			     (capacity_orig_of(cpu) > uclamp_max &&
+			      fits_capacity(p_util, best->cap))))
 				continue;
 
 			/* Discard any previous non-idle candidate */

@@ -6319,7 +6319,8 @@ static int kswapd(void *p)
 	struct reclaim_state reclaim_state = {
 		.reclaimed_slab = 0,
 	};
-	const struct cpumask *cpumask = cpumask_of_node(pgdat->node_id);
+	const struct cpumask *cpumask = !cpumask_empty(cpu_lp_mask) ?
+					cpu_lp_mask : cpumask_of_node(pgdat->node_id);
 
 	if (!cpumask_empty(cpumask))
 		set_cpus_allowed_ptr(tsk, cpumask);
@@ -6398,6 +6399,8 @@ static int kshrinkd(void *pgdat)
 
 	/* This is technically a kswapd thread */
 	current->flags |= PF_KSWAPD;
+	if (!cpumask_empty(cpu_lp_mask))
+		set_cpus_allowed_ptr(current, cpu_lp_mask);
 	set_freezable();
 	while (1) {
 		unsigned int pri = DEF_PRIORITY;
@@ -6521,8 +6524,8 @@ static int kswapd_cpu_online(unsigned int cpu)
 		pg_data_t *pgdat = NODE_DATA(nid);
 		const struct cpumask *mask;
 
-		mask = cpumask_of_node(pgdat->node_id);
-
+		mask = !cpumask_empty(cpu_lp_mask) ?
+			cpu_lp_mask : cpumask_of_node(pgdat->node_id);
 		if (cpumask_any_and(cpu_online_mask, mask) < nr_cpu_ids)
 			/* One of our CPUs online: restore mask */
 			set_cpus_allowed_ptr(pgdat->kswapd, mask);
