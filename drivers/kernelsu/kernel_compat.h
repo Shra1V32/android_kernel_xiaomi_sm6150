@@ -277,7 +277,7 @@ __weak void groups_sort(struct group_info *group_info)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_CPU_SPOOF
 #endif
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define KSU_CAN_USE_KPM
 #endif
 
