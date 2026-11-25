@@ -3932,6 +3932,8 @@ static struct file *path_openat(struct nameidata *nd,
 				set_nameidata(nd, old_dfd, fake_filename);
 				new_s = path_init(nd, flags);
 				if (IS_ERR(new_s)) {
+					nd->name = old_name;
+					putname(fake_filename);
 					put_filp(file);
 					return ERR_CAST(new_s);
 				}
