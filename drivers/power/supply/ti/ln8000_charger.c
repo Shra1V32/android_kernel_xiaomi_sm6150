@@ -714,10 +714,13 @@ static int ln8000_get_adc_data(struct ln8000_info *info, unsigned int ch, int *r
     int ret;
     u8 sts[2];
 
+    mutex_lock(&info->data_lock);
+
     /* pause adc update */
     ret  = ln8000_update_reg(info, LN8000_REG_TIMER_CTRL, 0x1 << 1, 0x1 << 1);
     if (ret < 0) {
        ln_err("fail to update bit PAUSE_ADC_UPDATE:1 (ret=%d)\n", ret);
+       mutex_unlock(&info->data_lock);
        return ret;
     }
 
@@ -754,6 +757,8 @@ static int ln8000_get_adc_data(struct ln8000_info *info, unsigned int ch, int *r
 
     /* resume adc update */
     ln8000_update_reg(info, LN8000_REG_TIMER_CTRL, 0x1 << 1, 0x0 << 1);
+
+    mutex_unlock(&info->data_lock);
 
     if (IS_ERR_VALUE((unsigned long)ret) == false) {
         ln8000_convert_adc_code(info, ch, sts, result);
