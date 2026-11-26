@@ -248,6 +248,12 @@ void susfs_parse_priority_app_strings(void);
 #endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
 
 void susfs_set_avc_log_spoofing(void __user **user_info);
+extern struct static_key_false susfs_is_avc_log_spoofing_enabled;
+extern bool ksu_selinux_hide_running;
+extern struct page *fake_status;
+extern struct static_key_false fake_status_initialize_key;
+extern u32 ksu_original_types_limit;
+void initialize_fake_status(void);
 
 void susfs_get_enabled_features(void __user **user_info);
 void susfs_show_variant(void __user **user_info);

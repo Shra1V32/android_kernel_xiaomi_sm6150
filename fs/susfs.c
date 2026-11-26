@@ -86,6 +86,7 @@ static DEFINE_MUTEX(susfs_mutex_lock_sus_type);
 static DEFINE_HASHTABLE(SUS_TYPE_HLIST, 10);
 
 struct st_susfs_sus_type_hlist {
+	u32                                     type_value;
 	struct hlist_node                       node;
 };
 
@@ -96,10 +97,12 @@ int susfs_add_sus_type(const char *secctx, u32 type_value) {
 
 	mutex_lock(&susfs_mutex_lock_sus_type);
 	hash_for_each_possible_safe(SUS_TYPE_HLIST, tmp_entry, tmp_hlist_node, node, type_value) {
-		SUSFS_LOGE("secctx '%s', type_value '%u', was added before already\n",
-			secctx, type_value);
-		err = -EINVAL;
-		goto unlock;
+		if (tmp_entry->type_value == type_value) {
+			SUSFS_LOGE("secctx '%s', type_value '%u', was added before already\n",
+				secctx, type_value);
+			err = -EINVAL;
+			goto unlock;
+		}
 	}
 
 	new_entry = kzalloc(sizeof(struct st_susfs_sus_type_hlist), GFP_KERNEL);
@@ -108,6 +111,7 @@ int susfs_add_sus_type(const char *secctx, u32 type_value) {
 		goto unlock;
 	}
 
+	new_entry->type_value = type_value;
 	hash_add_rcu(SUS_TYPE_HLIST, &new_entry->node, type_value);
 	SUSFS_LOGI_RL("secctx '%s', type '%u', has been added to SUS_TYPE_HLIST\n",
 					secctx, type_value);
@@ -118,11 +122,17 @@ unlock:
 
 bool susfs_is_sus_type_rcu(u32 type_value) {
 	struct st_susfs_sus_type_hlist *entry = NULL;
+	bool found = false;
 
+	rcu_read_lock();
 	hash_for_each_possible_rcu(SUS_TYPE_HLIST, entry, node, type_value) {
-		return true;
+		if (entry->type_value == type_value) {
+			found = true;
+			break;
+		}
 	}
-	return false;
+	rcu_read_unlock();
+	return found;
 }
 
 static DEFINE_MUTEX(susfs_mutex_lock_sus_avd_allowed_hlist);
@@ -198,15 +208,18 @@ void susfs_spoof_avd_allowed_rcu(u32 s_type, u32 t_type, u32 c_type, u32 *avd_al
 	struct susfs_sus_av_rule *entry;
 	u32 key = susfs_av_rule_hash(s_type, t_type, c_type);
 
+	rcu_read_lock();
 	hash_for_each_possible_rcu(SUS_AVD_ALLOWED_HLIST, entry, node, key) {
 		if (entry->s_type == s_type &&
 		    entry->t_type == t_type &&
 		    entry->c_type == c_type)
 		{
 			*avd_allowed = entry->orig_avd_allowed;
+			rcu_read_unlock();
 			return;
 		}
 	}
+	rcu_read_unlock();
 }
 
 /*
