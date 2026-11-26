@@ -55,15 +55,16 @@ ccflags-y += -DKSU_NO_PREINIT
 endif
 # ===== end preinit runner =====
 
-REPO_OWNER  := SukiSU-Nova
-REPO_NAME   := SukiSU-Nova
+REPO_OWNER  := shirkneko
+REPO_NAME   := SukiSU
 REPO_BRANCH := main
 
-# SukiSU-Nova is vendored into drivers/kernelsu/ from
-# SukiSU-Nova/SukiSU-Nova builtin (4bec532dd447, v3.0.0, rev-list 4692).
-# Pin deterministic offline version: 30000 + 4692 - 4001 = 30691.
-KSU_VERSION ?= 30691
-KSU_VERSION_FULL ?= v3.0.0-4bec532d@builtin
+# SukiSU-Nova is vendored into drivers/kernelsu/ from upstream Forgejo
+# shirkneko/SukiSU builtin (adf6e86d55, v3.0.0-r1, main rev-list 4106).
+# Pin deterministic offline version matching upstream formula:
+# VERSION_BASE (30000) + main_commits (4106) + VERSION_OFFSET (996) = 35102.
+KSU_VERSION ?= 35102
+KSU_VERSION_FULL ?= v3.0.0-r1-adf6e86d@builtin
 $(info -- $(REPO_NAME) version: $(KSU_VERSION) [$(KSU_VERSION_FULL)])
 ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
 ccflags-y += -DKSU_VERSION_FULL=\"$(KSU_VERSION_FULL)\"
