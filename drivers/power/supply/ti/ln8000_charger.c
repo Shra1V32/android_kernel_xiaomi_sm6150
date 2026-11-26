@@ -952,7 +952,7 @@ static int ln8000_charger_get_property(struct power_supply *psy,
         }
         break;
     case POWER_SUPPLY_PROP_MODEL_NAME:
-        val->strval = "bq2597x-standalone";
+        val->strval = "ln8000";
         break;
     default:
         return -EINVAL;
@@ -988,6 +988,8 @@ static int psy_chg_set_charging_enable(struct ln8000_info *info, int val)
     return 0;
 }
 
+static void check_vac_ov_work(struct ln8000_info *info);
+
 static int psy_chg_set_present(struct ln8000_info *info, int val)
 {
     bool usb_present = (bool)val;
@@ -996,6 +998,7 @@ static int psy_chg_set_present(struct ln8000_info *info, int val)
         ln_info("changed usb_present [%d] -> [%d]\n", info->usb_present, usb_present);
         if (usb_present) {
             ln8000_init_device(info);
+            check_vac_ov_work(info);
         }
         info->usb_present = usb_present;
     }
@@ -1459,9 +1462,18 @@ static int ln8000_parse_dt(struct ln8000_info *info)
     if (np == NULL)
        return -EINVAL;
 
-    /* first we try to used client->irq */
+    /* first we try to use client->irq, then resolve shared GPIO IRQ from bq2597x node, then irq_index */
     if (info->client->irq == 0) {
-        /* sencond we try to used irq_index info */
+        struct device_node *bq_np = of_find_compatible_node(NULL, NULL, "ti,bq2597x-standalone");
+        if (bq_np) {
+            info->client->irq = irq_of_parse_and_map(bq_np, 0);
+            of_node_put(bq_np);
+            if (info->client->irq > 0)
+                ln_info("resolved shared charge-pump irq (%d) from bq2597x DT node\n", info->client->irq);
+        }
+    }
+    if (info->client->irq == 0) {
+        /* fallback to DT irq_index property */
         ret = of_property_read_u32(np, "ln8000_charger,irq_index", &prop);
         if (ret < 0) {
             ln_err("can't get irq_index(ret=%d)\n", ret);
@@ -1574,7 +1586,7 @@ static int ln8000_probe(struct i2c_client *client, const struct i2c_device_id *i
 
 	/* detect device on connected i2c bus */
 	ret = i2c_smbus_read_byte_data(client, LN8000_REG_DEVICE_ID);
-	if (ret != LN8000_DEVICE_ID) {
+	if (ret < 0) {
 		ret = try_to_find_i2c_regess(info);
 		if (ret != LN8000_DEVICE_ID) {
 			dev_err(&client->dev, "fail to detect ln8000 on i2c_bus(addr=0x%x)\n", client->addr);
@@ -1630,12 +1642,13 @@ static int ln8000_probe(struct i2c_client *client, const struct i2c_device_id *i
 				IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
 				"ln8000-charger-irq", info);
 		if (ret < 0) {
-			ln_err("request irq for irq=%d failed, ret =%d\n",
+			ln_err("request irq for irq=%d failed, ret =%d; continuing without IRQ\n",
 							client->irq, ret);
-            goto err_cleanup;
+			client->irq = 0;
+		} else {
+			info->irq_registered = true;
+			enable_irq_wake(client->irq);
 		}
-		info->irq_registered = true;
-		enable_irq_wake(client->irq);
 	} else {
         ln_info("don't support isr(irq=%d)\n", info->client->irq);
     }

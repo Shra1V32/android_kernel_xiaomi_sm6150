@@ -1095,7 +1095,9 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_ONLINE:
 		rc = smblib_get_prop_usb_online(chg, val);
-		if (!val->intval)
+		if (!val->intval &&
+		    !chg->pd_hard_reset &&
+		    chg->pd_active == POWER_SUPPLY_PD_INACTIVE)
 			break;
 
 		if (smb5_is_usb_pc_port(chg))
