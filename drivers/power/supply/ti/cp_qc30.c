@@ -1279,6 +1279,10 @@ static void cp_workfunc(struct work_struct *work)
 	pr_info("usb_present:%d, usb_type:%d\n", pm_state.usb_present, pm_state.usb_type);
 	/* check whether usb is present */
 	if (pm_state.usb_present == 0) {
+		if (pm_state.bq2597x.charge_enabled)
+			cp_enable_fc(false);
+		cp_enable_sw(true);
+		cp_limit_sw(false);
 		cp_set_qc_bus_protections(HVDCP3_NONE);
 		cp_set_fake_hvdcp3(false);
 #ifdef CONFIG_K6_CHARGE
@@ -1286,7 +1290,6 @@ static void cp_workfunc(struct work_struct *work)
 #endif
 		return;
 	}
-
 	if (pm_state.usb_type == POWER_SUPPLY_TYPE_USB_HVDCP_3) {
 #ifdef CONFIG_K6_CHARGE
 		if (reverse_count)

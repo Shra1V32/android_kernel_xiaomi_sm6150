@@ -2452,9 +2452,12 @@ int smblib_get_prop_batt_status(struct smb_charger *chg,
 
 	if (chg->use_bq_pump && (get_client_vote_locked(chg->usb_icl_votable,
 					MAIN_CHG_VOTER) == MAIN_CHARGER_STOP_ICL)) {
-		val->intval = POWER_SUPPLY_STATUS_CHARGING;
-		return 0;
-        }
+		rc = smblib_get_prop_usb_present(chg, &pval);
+		if (rc == 0 && pval.intval) {
+			val->intval = POWER_SUPPLY_STATUS_CHARGING;
+			return 0;
+		}
+	}
 
 	if (chg->fake_chg_status_on_debug_batt) {
 		rc = smblib_get_prop_from_bms(chg,
@@ -4458,9 +4461,12 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 	}
 
 	if (get_client_vote_locked(chg->usb_icl_votable, JEITA_VOTER) == 0) {
-		/* show online when JEITA_VOTER 0mA is vote to improve user experience */
-		val->intval = true;
-		return rc;
+		/* show online when JEITA_VOTER 0mA is voted only while USB is present */
+		rc = smblib_get_prop_usb_present(chg, &pval);
+		if (rc == 0 && pval.intval) {
+			val->intval = true;
+			return rc;
+		}
 	}
 
 	if (is_client_vote_enabled_locked(chg->usb_icl_votable,
@@ -6785,6 +6791,17 @@ void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 
 		/* clear chg_awake wakeup source when charger is absent */
 		vote(chg->awake_votable, CHG_AWAKE_VOTER, false, 0);
+		smblib_set_sw_thermal_regulation(chg, false);
+		smblib_set_sw_conn_therm_regulation(chg, false);
+		cancel_delayed_work_sync(&chg->pl_enable_work);
+		vote(chg->awake_votable, PL_DELAY_VOTER, false, 0);
+		if (chg->use_bq_pump)
+			vote(chg->usb_icl_votable, MAIN_CHG_VOTER, false, 0);
+		if (chg->typec_mode == POWER_SUPPLY_TYPEC_NONE) {
+			chg->pd_hard_reset = false;
+			chg->pd_active = POWER_SUPPLY_PD_INACTIVE;
+			smblib_update_usb_type(chg);
+		}
 
 		/* Force 1500mA FCC on USB removal if fcc stepper is enabled */
 		if (chg->fcc_stepper_enable)
@@ -6860,6 +6877,10 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 			cancel_delayed_work_sync(&chg->reduce_fcc_work);
 			vote(chg->fcc_votable, ESR_WORK_VOTER, false, 0);
 		}
+		cancel_delayed_work_sync(&chg->pl_enable_work);
+		vote(chg->awake_votable, PL_DELAY_VOTER, false, 0);
+		if (chg->use_bq_pump)
+			vote(chg->usb_icl_votable, MAIN_CHG_VOTER, false, 0);
 
 		/* Disable SW Thermal Regulation */
 		rc = smblib_set_sw_thermal_regulation(chg, false);
@@ -7816,6 +7837,8 @@ static void typec_src_removal(struct smb_charger *chg)
 	typec_src_fault_condition_cfg(chg, false);
 	chg->snk_debug_acc_detected = false;
 	smblib_hvdcp_detect_enable(chg, false);
+	chg->pd_hard_reset = false;
+	chg->pd_active = POWER_SUPPLY_PD_INACTIVE;
 	smblib_update_usb_type(chg);
 
 	if (chg->wa_flags & BOOST_BACK_WA) {
@@ -7844,6 +7867,7 @@ static void typec_src_removal(struct smb_charger *chg)
 	vote(chg->usb_icl_votable, HVDCP2_ICL_VOTER, false, 0);
 	vote(chg->usb_icl_votable, CHG_TERMINATION_VOTER, false, 0);
 	vote(chg->usb_icl_votable, THERMAL_THROTTLE_VOTER, false, 0);
+	vote(chg->usb_icl_votable, JEITA_VOTER, false, 0);
 	vote(chg->usb_icl_votable, QC3P5_VOTER, false, 0);
 
 	/* reset usb irq voters */

@@ -1095,10 +1095,20 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_ONLINE:
 		rc = smblib_get_prop_usb_online(chg, val);
-		if (!val->intval &&
-		    !chg->pd_hard_reset &&
-		    chg->pd_active == POWER_SUPPLY_PD_INACTIVE)
-			break;
+		if (!val->intval) {
+			bool keep_pd_online = false;
+
+			if (chg->pd_hard_reset &&
+			    chg->typec_mode != POWER_SUPPLY_TYPEC_NONE) {
+				keep_pd_online = true;
+			} else if (chg->pd_active != POWER_SUPPLY_PD_INACTIVE &&
+				   smblib_get_prop_usb_present(chg, &pval) == 0 &&
+				   pval.intval) {
+				keep_pd_online = true;
+			}
+			if (!keep_pd_online)
+				break;
+		}
 
 		if (smb5_is_usb_pc_port(chg))
 			val->intval = 0;

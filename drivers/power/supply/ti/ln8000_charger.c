@@ -1001,11 +1001,14 @@ static int psy_chg_set_present(struct ln8000_info *info, int val)
 
     if (usb_present != info->usb_present) {
         ln_info("changed usb_present [%d] -> [%d]\n", info->usb_present, usb_present);
+        info->usb_present = usb_present;
         if (usb_present) {
             ln8000_init_device(info);
             check_vac_ov_work(info);
+        } else {
+            cancel_delayed_work(&info->vac_ov_work);
+            info->vac_ov_work_on = 0;
         }
-        info->usb_present = usb_present;
     }
 
     return 0;
@@ -1203,6 +1206,8 @@ static void vac_ov_control_work(struct work_struct *work)
     ta_detached = 0;
     cnt = 5000 / delay;
     for (i = 0; i < cnt; ++i) {
+        if (!info->usb_present)
+            goto teminate_work;
         ln8000_get_adc_data(info, LN8000_ADC_CH_VIN, &info->vbus_uV);
         ln8000_read_reg(info, LN8000_REG_SYS_STS, &sys_st);
 
@@ -1652,7 +1657,6 @@ static int ln8000_probe(struct i2c_client *client, const struct i2c_device_id *i
 			client->irq = 0;
 		} else {
 			info->irq_registered = true;
-			enable_irq_wake(client->irq);
 		}
 	} else {
         ln_info("don't support isr(irq=%d)\n", info->client->irq);
@@ -1722,7 +1726,7 @@ static int ln8000_suspend(struct device *dev)
 {
     struct ln8000_info *info = dev_get_drvdata(dev);
 
-    if (device_may_wakeup(dev) && info->client->irq)
+    if (device_may_wakeup(dev) && info->irq_registered && info->client->irq)
         enable_irq_wake(info->client->irq);
 
     ln8000_irq_sleep(info, 1);
@@ -1734,7 +1738,7 @@ static int ln8000_resume(struct device *dev)
 {
     struct ln8000_info *info = dev_get_drvdata(dev);
 
-    if (device_may_wakeup(dev) && info->client->irq)
+    if (device_may_wakeup(dev) && info->irq_registered && info->client->irq)
         disable_irq_wake(info->client->irq);
 
     ln8000_irq_sleep(info, 0);
