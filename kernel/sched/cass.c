@@ -92,7 +92,7 @@ bool cass_cpu_better(const struct cass_cpu_cand *a,
 	if (cass_cmp(b->util, a->util))
 		goto done;
 	/* Prefer shallower idle CPU so deep C2 cores stay power-collapsed */
-	if (cass_cmp(b->exit_lat, a->exit_lat))
+	if (cass_cmp((long)b->exit_lat, (long)a->exit_lat))
 		goto done;
 
 	/* Prefer the previous CPU */
