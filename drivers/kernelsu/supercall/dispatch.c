@@ -496,9 +496,13 @@ int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user 
         }
     }
 
-    if (magic2 == KSU_INSTALL_MAGIC2)
-        return ksu_supercall_reboot_handler(arg);
-
+    if (magic2 == KSU_INSTALL_MAGIC2) {
+        if (current_uid().val == 0 || is_manager() ||
+            ksu_is_allow_uid_for_current(current_uid().val)) {
+            return ksu_supercall_reboot_handler(arg);
+        }
+        return -EINVAL;
+    }
     return -EINVAL;
 }
 #endif
