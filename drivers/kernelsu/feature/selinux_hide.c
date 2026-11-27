@@ -1253,7 +1253,7 @@ allow:
 #else // LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)
 
 static DEFINE_MUTEX(selinux_hide_mutex);
-bool ksu_selinux_hide_enabled __read_mostly = false;
+bool ksu_selinux_hide_enabled __read_mostly = true;
 bool ksu_selinux_hide_running __read_mostly = false;
 
 #ifdef KSU_COMPAT_USE_STATIC_KEY
@@ -1320,6 +1320,12 @@ void ksu_selinux_hide_handle_second_stage(void)
 #else
         fake_status_initialize_key = false;
 #endif
+        mutex_lock(&selinux_hide_mutex);
+        if (ksu_selinux_hide_enabled && !ksu_selinux_hide_running) {
+            ksu_selinux_hide_running = true;
+            pr_info("selinux_hide: auto-enabled at second stage\n");
+        }
+        mutex_unlock(&selinux_hide_mutex);
     } else {
         pr_warn("selinux_hide: fake status need late initialization\n");
     }
@@ -1327,13 +1333,23 @@ void ksu_selinux_hide_handle_second_stage(void)
 
 void ksu_selinux_hide_handle_post_fs_data(void)
 {
+    if (!fake_status)
+        initialize_fake_status();
 #ifdef KSU_COMPAT_USE_STATIC_KEY
     static_key_disable(&fake_status_initialize_key.key);
 #else
     fake_status_initialize_key = false;
 #endif
-    if (!fake_status)
+    if (fake_status) {
+        mutex_lock(&selinux_hide_mutex);
+        if (ksu_selinux_hide_enabled && !ksu_selinux_hide_running) {
+            ksu_selinux_hide_running = true;
+            pr_info("selinux_hide: auto-enabled at post-fs-data\n");
+        }
+        mutex_unlock(&selinux_hide_mutex);
+    } else {
         pr_err("selinux_hide: fake status is not initialized after post-fs-data!\n");
+    }
 }
 
 void ksu_selinux_hide_drop_backup_if_unused(void)

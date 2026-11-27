@@ -2356,9 +2356,6 @@ static void __exit nomount_exit(void)
 }
 
 MODULE_LICENSE("GPL");
-MODULE_VERSION(NOMOUNT_VERSION);
-MODULE_AUTHOR("maxsteeel");
-MODULE_DESCRIPTION("NoMount Path Redirection VFS Subsystem");
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
 MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
