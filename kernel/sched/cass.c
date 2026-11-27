@@ -76,6 +76,13 @@ bool cass_cpu_better(const struct cass_cpu_cand *a,
 	    cass_cmp(a->cap, b->cap))
 		goto done;
 
+	/* For non-boosted tasks that fit on little cores, prefer an idle
+	 * lower-capacity CPU so Gold cores stay in deep C2 power collapse. */
+	if (!prefer_perf && a->exit_lat && b->exit_lat &&
+	    fits_capacity(p_util, min(a->cap, b->cap)) &&
+	    cass_cmp(b->cap, a->cap))
+		goto done;
+
 	/* Prefer the current CPU for sync wakes unless it traps a boosted task on a little core */
 	if (sync && (!prefer_perf || a->cap == b->cap) &&
 	    (cass_eq(a->cpu, this_cpu) || !cass_cmp(b->cpu, this_cpu)))
@@ -84,9 +91,8 @@ bool cass_cpu_better(const struct cass_cpu_cand *a,
 	/* Prefer the CPU with lower relative utilization */
 	if (cass_cmp(b->util, a->util))
 		goto done;
-	/* Prefer shallower idle CPU for perf-critical tasks, deeper otherwise */
-	if (prefer_perf ? cass_cmp(b->exit_lat, a->exit_lat)
-			: cass_cmp(a->exit_lat, b->exit_lat))
+	/* Prefer shallower idle CPU so deep C2 cores stay power-collapsed */
+	if (cass_cmp(b->exit_lat, a->exit_lat))
 		goto done;
 
 	/* Prefer the previous CPU */
