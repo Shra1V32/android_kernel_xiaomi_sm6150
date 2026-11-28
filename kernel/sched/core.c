@@ -964,8 +964,17 @@ uclamp_tg_restrict(struct task_struct *p, enum uclamp_id clamp_id)
 {
 	/* Copy by value as we could modify it */
 	struct uclamp_se uc_req = p->uclamp_req[clamp_id];
+	unsigned int binder_min;
 #ifdef CONFIG_UCLAMP_TASK_GROUP
 	unsigned int tg_min, tg_max, value;
+#endif
+
+	if (clamp_id == UCLAMP_MIN) {
+		binder_min = READ_ONCE(p->binder_uclamp_min);
+		if (unlikely(binder_min > uc_req.value))
+			uclamp_se_set(&uc_req, binder_min, false);
+	}
+#ifdef CONFIG_UCLAMP_TASK_GROUP
 
 	/*
 	 * Tasks in autogroups or root task group will be
@@ -1433,6 +1442,7 @@ static void uclamp_fork(struct task_struct *p)
 		p->uclamp[clamp_id].active = false;
 
 	p->uclamp_req[UCLAMP_MAX].ignore_uclamp_max = 0;
+	p->binder_uclamp_min = 0;
 
 	if (likely(!p->sched_reset_on_fork))
 		return;
@@ -1475,6 +1485,7 @@ static void __init init_uclamp(void)
 		uclamp_se_set(&init_task.uclamp_req[clamp_id],
 			      uclamp_none(clamp_id), false);
 	}
+	init_task.binder_uclamp_min = 0;
 
 	init_task.uclamp_req[UCLAMP_MAX].ignore_uclamp_max = 0;
 
@@ -5536,8 +5547,8 @@ unsigned int sched_get_uclamp_min_eff(struct task_struct *p)
 }
 EXPORT_SYMBOL_GPL(sched_get_uclamp_min_eff);
 
-void sched_set_uclamp_min_atomic(struct task_struct *p,
-				 unsigned int value, bool user_defined)
+void sched_set_binder_uclamp_min_atomic(struct task_struct *p,
+					unsigned int value)
 {
 	struct rq_flags rf;
 	struct rq *rq;
@@ -5546,18 +5557,19 @@ void sched_set_uclamp_min_atomic(struct task_struct *p,
 		return;
 	if (value > SCHED_CAPACITY_SCALE)
 		value = SCHED_CAPACITY_SCALE;
+	if (READ_ONCE(p->binder_uclamp_min) == value)
+		return;
 
 	rq = task_rq_lock(p, &rf);
-	if (p->uclamp_req[UCLAMP_MIN].value == value &&
-	    p->uclamp_req[UCLAMP_MIN].user_defined == user_defined) {
+	if (p->binder_uclamp_min == value) {
 		task_rq_unlock(rq, p, &rf);
 		return;
 	}
-	uclamp_se_set(&p->uclamp_req[UCLAMP_MIN], value, user_defined);
+	WRITE_ONCE(p->binder_uclamp_min, value);
 	uclamp_rq_reinc_id(rq, p, UCLAMP_MIN);
 	task_rq_unlock(rq, p, &rf);
 }
-EXPORT_SYMBOL_GPL(sched_set_uclamp_min_atomic);
+EXPORT_SYMBOL_GPL(sched_set_binder_uclamp_min_atomic);
 #endif
 int sched_setattr_nocheck(struct task_struct *p, const struct sched_attr *attr)
 {

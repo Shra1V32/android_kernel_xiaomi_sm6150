@@ -446,7 +446,6 @@ struct binder_priority {
 	int prio;
 #ifdef CONFIG_UCLAMP_TASK
 	unsigned int uclamp_min;
-	bool uclamp_user_defined;
 	bool has_uclamp;
 #endif
 };
@@ -1230,14 +1229,13 @@ static void binder_do_set_priority(struct task_struct *task,
 		set_user_nice(task, priority);
 set_uclamp:
 #ifdef CONFIG_UCLAMP_TASK
-	if (desired.has_uclamp) {
-		if (verify) {
-			if (desired.uclamp_min > sched_get_uclamp_min_eff(task))
-				sched_set_uclamp_min_atomic(task, desired.uclamp_min, true);
-		} else {
-			sched_set_uclamp_min_atomic(task, desired.uclamp_min,
-						    desired.uclamp_user_defined);
-		}
+	if (verify) {
+		if (desired.has_uclamp &&
+		    desired.uclamp_min > sched_get_uclamp_min_eff(task))
+			sched_set_binder_uclamp_min_atomic(task, desired.uclamp_min);
+	} else {
+		sched_set_binder_uclamp_min_atomic(task,
+			desired.has_uclamp ? desired.uclamp_min : 0);
 	}
 #endif
 }
@@ -1268,9 +1266,8 @@ static void binder_transaction_priority(struct task_struct *task,
 	t->saved_priority.sched_policy = task->policy;
 	t->saved_priority.prio = task->normal_prio;
 #ifdef CONFIG_UCLAMP_TASK
-	t->saved_priority.uclamp_min = task->uclamp_req[UCLAMP_MIN].value;
-	t->saved_priority.uclamp_user_defined = task->uclamp_req[UCLAMP_MIN].user_defined;
-	t->saved_priority.has_uclamp = desired_prio.has_uclamp;
+	t->saved_priority.uclamp_min = READ_ONCE(task->binder_uclamp_min);
+	t->saved_priority.has_uclamp = (t->saved_priority.uclamp_min > 0);
 #endif
 	if (!inherit_rt && is_rt_policy(desired_prio.sched_policy)) {
 		desired_prio.prio = NICE_TO_PRIO(0);
