@@ -863,6 +863,8 @@ struct task_struct {
 	 * Must be updated with task_rq_lock() held.
 	 */
 	struct uclamp_se		uclamp[UCLAMP_CNT];
+	/* Transient binder-inherited UCLAMP_MIN (cleared on fork and reply) */
+	unsigned int			binder_uclamp_min;
 #endif
 
 #ifdef CONFIG_PREEMPT_NOTIFIERS
@@ -1821,8 +1823,8 @@ extern void sched_set_normal(struct task_struct *p, int nice);
 extern int sched_setattr(struct task_struct *, const struct sched_attr *);
 #ifdef CONFIG_UCLAMP_TASK
 extern unsigned int sched_get_uclamp_min_eff(struct task_struct *p);
-extern void sched_set_uclamp_min_atomic(struct task_struct *p,
-					unsigned int value, bool user_defined);
+extern void sched_set_binder_uclamp_min_atomic(struct task_struct *p,
+					       unsigned int value);
 #endif
 extern struct task_struct *idle_task(int cpu);
 
