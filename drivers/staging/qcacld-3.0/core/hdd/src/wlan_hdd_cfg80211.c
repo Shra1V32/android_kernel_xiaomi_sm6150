@@ -3797,6 +3797,194 @@ wlan_hdd_cfg80211_get_supported_features(struct wiphy *wiphy,
 	return errno;
 }
 
+static const struct nla_policy
+wlan_hdd_usable_channels_policy[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX + 1] = {
+	[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK] = { .type = NLA_U32 },
+	[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK] = {
+		.type = NLA_U32
+	},
+	[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_FILTER_MASK] = {
+		.type = NLA_U32
+	},
+};
+
+static uint32_t
+wlan_hdd_usable_chan_ifmodes(struct wiphy *wiphy,
+			     const struct ieee80211_channel *chan,
+			     uint32_t req_ifmodes)
+{
+	uint32_t modes;
+
+	if (chan->flags & IEEE80211_CHAN_DISABLED)
+		return 0;
+
+	modes = BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_P2P_CLIENT);
+	if (!(chan->flags & (IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR))) {
+		modes |= BIT(NL80211_IFTYPE_AP) | BIT(NL80211_IFTYPE_P2P_GO);
+		if (wiphy->interface_modes & BIT(NL80211_IFTYPE_NAN))
+			modes |= BIT(NL80211_IFTYPE_NAN);
+	}
+
+	return modes & req_ifmodes;
+}
+
+static int
+__wlan_hdd_cfg80211_get_usable_channels(struct wiphy *wiphy,
+					struct wireless_dev *wdev,
+					const void *data, int data_len)
+{
+	static const enum nl80211_band bands[] = {
+		NL80211_BAND_2GHZ,
+		NL80211_BAND_5GHZ,
+	};
+	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+	struct nlattr *tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX + 1];
+	struct nlattr *chan_list_attr;
+	struct sk_buff *skb;
+	uint32_t band_mask = BIT(NL80211_BAND_2GHZ) | BIT(NL80211_BAND_5GHZ);
+	uint32_t iface_mode_mask = BIT(NL80211_IFTYPE_STATION) |
+				   BIT(NL80211_IFTYPE_AP) |
+				   BIT(NL80211_IFTYPE_P2P_CLIENT) |
+				   BIT(NL80211_IFTYPE_P2P_GO) |
+				   BIT(NL80211_IFTYPE_NAN);
+	unsigned int b, i, match_count = 0, entry_idx = 0;
+	size_t skb_len;
+	int ret;
+
+	if (QDF_GLOBAL_FTM_MODE == hdd_get_conparam()) {
+		hdd_err("Command not allowed in FTM mode");
+		return -EPERM;
+	}
+
+	ret = wlan_hdd_validate_context(hdd_ctx);
+	if (ret)
+		return ret;
+
+	if (data && data_len > 0) {
+		if (wlan_cfg80211_nla_parse(
+			    tb, QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX,
+			    data, data_len, wlan_hdd_usable_channels_policy)) {
+			hdd_err("Invalid usable channels attributes");
+			return -EINVAL;
+		}
+		if (tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK])
+			band_mask = nla_get_u32(
+				tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK]);
+		if (tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK])
+			iface_mode_mask = nla_get_u32(
+				tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK]);
+	}
+
+	for (b = 0; b < ARRAY_SIZE(bands); b++) {
+		struct ieee80211_supported_band *sband;
+
+		if (!(band_mask & BIT(bands[b])))
+			continue;
+		sband = wiphy->bands[bands[b]];
+		if (!sband)
+			continue;
+		for (i = 0; i < sband->n_channels; i++) {
+			if (wlan_hdd_usable_chan_ifmodes(wiphy,
+							 &sband->channels[i],
+							 iface_mode_mask))
+				match_count++;
+		}
+	}
+
+	skb_len = NLMSG_HDRLEN + nla_total_size(0) +
+		  match_count * (nla_total_size(0) +
+				 3 * nla_total_size(sizeof(uint32_t)));
+	skb = cfg80211_vendor_cmd_alloc_reply_skb(wiphy, skb_len);
+	if (!skb) {
+		hdd_err("cfg80211_vendor_cmd_alloc_reply_skb failed");
+		return -ENOMEM;
+	}
+
+	chan_list_attr = nla_nest_start(
+		skb, QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_CHAN_INFO);
+	if (!chan_list_attr)
+		goto nla_put_failure;
+
+	for (b = 0; b < ARRAY_SIZE(bands); b++) {
+		struct ieee80211_supported_band *sband;
+
+		if (!(band_mask & BIT(bands[b])))
+			continue;
+		sband = wiphy->bands[bands[b]];
+		if (!sband)
+			continue;
+		for (i = 0; i < sband->n_channels; i++) {
+			const struct ieee80211_channel *chan =
+				&sband->channels[i];
+			struct nlattr *entry_attr;
+			uint32_t modes;
+			uint32_t bw;
+
+			modes = wlan_hdd_usable_chan_ifmodes(wiphy, chan,
+							     iface_mode_mask);
+			if (!modes)
+				continue;
+
+			if (bands[b] == NL80211_BAND_5GHZ &&
+			    !(chan->flags & IEEE80211_CHAN_NO_80MHZ))
+				bw = NL80211_CHAN_WIDTH_80;
+			else if (bands[b] == NL80211_BAND_5GHZ &&
+				 (chan->flags & IEEE80211_CHAN_NO_HT40) !=
+				 IEEE80211_CHAN_NO_HT40)
+				bw = NL80211_CHAN_WIDTH_40;
+			else
+				bw = NL80211_CHAN_WIDTH_20;
+
+			entry_attr = nla_nest_start(skb, ++entry_idx);
+			if (!entry_attr)
+				goto nla_put_failure;
+
+			if (nla_put_u32(
+				    skb,
+				    QCA_WLAN_VENDOR_ATTR_CHAN_INFO_PRIMARY_FREQ,
+				    chan->center_freq) ||
+			    nla_put_u32(
+				    skb,
+				    QCA_WLAN_VENDOR_ATTR_CHAN_INFO_BANDWIDTH,
+				    bw) ||
+			    nla_put_u32(
+				    skb,
+				    QCA_WLAN_VENDOR_ATTR_CHAN_INFO_IFACE_MODE_MASK,
+				    modes))
+				goto nla_put_failure;
+
+			nla_nest_end(skb, entry_attr);
+		}
+	}
+
+	nla_nest_end(skb, chan_list_attr);
+	return cfg80211_vendor_cmd_reply(skb);
+
+nla_put_failure:
+	kfree_skb(skb);
+	return -EMSGSIZE;
+}
+
+static int
+wlan_hdd_cfg80211_get_usable_channels(struct wiphy *wiphy,
+				      struct wireless_dev *wdev,
+				      const void *data, int data_len)
+{
+	struct osif_psoc_sync *psoc_sync;
+	int errno;
+
+	errno = osif_psoc_sync_op_start(wiphy_dev(wiphy), &psoc_sync);
+	if (errno)
+		return errno;
+
+	errno = __wlan_hdd_cfg80211_get_usable_channels(wiphy, wdev,
+							data, data_len);
+
+	osif_psoc_sync_op_stop(psoc_sync);
+
+	return errno;
+}
+
 /**
  * __wlan_hdd_cfg80211_set_scanning_mac_oui() - set scan MAC
  * @wiphy:   pointer to wireless wiphy structure.
@@ -15210,6 +15398,12 @@ const struct wiphy_vendor_command hdd_wiphy_vendor_commands[] = {
 		.info.subcmd = QCA_NL80211_VENDOR_SUBCMD_GET_SUPPORTED_FEATURES,
 		.flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
 		.doit = wlan_hdd_cfg80211_get_supported_features
+	},
+	{
+		.info.vendor_id = QCA_NL80211_VENDOR_ID,
+		.info.subcmd = QCA_NL80211_VENDOR_SUBCMD_USABLE_CHANNELS,
+		.flags = WIPHY_VENDOR_CMD_NEED_WDEV | WIPHY_VENDOR_CMD_NEED_NETDEV,
+		.doit = wlan_hdd_cfg80211_get_usable_channels
 	},
 	{
 		.info.vendor_id = QCA_NL80211_VENDOR_ID,
