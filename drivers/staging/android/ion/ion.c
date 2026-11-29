@@ -530,6 +530,15 @@ void ion_add_heap(struct ion_device *idev, struct ion_heap *heap)
 	hdata->type = heap->type;
 	hdata->heap_id = heap->id;
 	idev->heap_count++;
+
+	if (heap->type == ION_HEAP_TYPE_SYSTEM &&
+	    !strcmp(heap->name, ION_SYSTEM_HEAP_NAME)) {
+		hdata = &idev->heap_data[idev->heap_count];
+		strlcpy(hdata->name, "ion_system_heap", sizeof(hdata->name));
+		hdata->type = heap->type;
+		hdata->heap_id = heap->id;
+		idev->heap_count++;
+	}
 }
 
 static int ion_walk_heaps(int heap_id, int type, void *data,
