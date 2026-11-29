@@ -99,6 +99,14 @@
 #include "audit.h"
 #include "avc_ss.h"
 
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs.h>
+extern int susfs_security_context_to_sid(struct selinux_state *state,
+					 const char *scontext, u32 scontext_len,
+					 u32 *sid, gfp_t gfp);
+extern bool susfs_is_current_ksu_domain(void);
+#endif
+
 struct selinux_state selinux_state;
 
 /* SECMARK reference count */
@@ -3332,6 +3340,14 @@ static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
 	if (rc)
 		return rc;
 
+#ifdef CONFIG_KSU_SUSFS
+	if (unlikely(ksu_selinux_hide_running &&
+		     current_uid().val >= 10000 &&
+		     !susfs_is_current_ksu_domain()))
+		rc = susfs_security_context_to_sid(&selinux_state, value, size,
+						   &newsid, GFP_KERNEL);
+	else
+#endif
 	rc = security_context_to_sid(&selinux_state, value, size, &newsid,
 				     GFP_KERNEL);
 	if (rc == -EINVAL) {
@@ -6206,6 +6222,15 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
 			str[size-1] = 0;
 			size--;
 		}
+#ifdef CONFIG_KSU_SUSFS
+		if (unlikely(ksu_selinux_hide_running &&
+			     current_uid().val >= 10000 &&
+			     !susfs_is_current_ksu_domain()))
+			error = susfs_security_context_to_sid(&selinux_state,
+							      value, size, &sid,
+							      GFP_KERNEL);
+		else
+#endif
 		error = security_context_to_sid(&selinux_state, value, size,
 						&sid, GFP_KERNEL);
 		if (error == -EINVAL && !strcmp(name, "fscreate")) {

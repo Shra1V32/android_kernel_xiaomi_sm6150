@@ -1,6 +1,9 @@
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 #define SELINUX_POLICY_INSTEAD_SELINUX_SS
 struct selinux_policy *backup_sepolicy;
+#elif defined(CONFIG_KSU_SUSFS)
+void *ksu_backup_policy_data __read_mostly = NULL;
+size_t ksu_backup_policy_len __read_mostly = 0;
 #endif
 
 #define ALL NULL
@@ -222,6 +225,21 @@ out_unlock:
     cpumask_t old_mask;
     db = get_policydb();
 
+#ifdef CONFIG_KSU_SUSFS
+    if (!ksu_backup_policy_data) {
+        void *bdata = NULL;
+        size_t blen = 0;
+        int brc = security_read_policy(&selinux_state, &bdata, &blen);
+        if (!brc && bdata && blen) {
+            ksu_backup_policy_data = bdata;
+            smp_wmb();
+            ksu_backup_policy_len = blen;
+            pr_info("selinux_hide: snapshotted pre-KSU policy (%zu bytes) for < 5.10\n", blen);
+        } else if (bdata) {
+            vfree(bdata);
+        }
+    }
+#endif
     rwlock_t *lock = ksu_get_policy_rwlock();
     if (!lock)
         goto do_stop_machine;
