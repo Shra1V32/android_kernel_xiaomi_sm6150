@@ -1168,14 +1168,14 @@ static int16_t aw8624_haptic_effect_strength(struct aw8624 *aw8624)
 		break;
 	}
 #else
-	if (aw8624->play.vmax_mv >= 0x7FFF)
-		aw8624->level = 0x80;	/*128 */
-	else if (aw8624->play.vmax_mv <= 0x3FFF)
-		aw8624->level = 0x1E;	/*30 */
-	else
-		aw8624->level = (aw8624->play.vmax_mv - 16383) / 128;
-	if (aw8624->level < 0x1E)
-		aw8624->level = 0x1E;	/*30 */
+	if (aw8624->play.vmax_mv >= 0x7FFF) {
+		aw8624->level = 0x80;	/* 128 */
+	} else if (aw8624->play.vmax_mv == 0) {
+		aw8624->level = 0x0C;	/* 12 */
+	} else {
+		/* Smooth full-range mapping across 0x0001..0x7FFF -> 0x0C..0x80 */
+		aw8624->level = 0x0C + ((u32)aw8624->play.vmax_mv * (0x80 - 0x0C)) / 0x7FFF;
+	}
 #endif
 
 	pr_info("%s: aw8624->level =0x%x\n", __func__, aw8624->level);
@@ -2193,7 +2193,7 @@ static int aw8624_haptic_init(struct aw8624 *aw8624)
 	/* vbat compensation */
 	aw8624_haptic_cont_vbat_mode(aw8624,
 				     AW8624_HAPTIC_CONT_VBAT_HW_COMP_MODE);
-	//aw8624->ram_vbat_comp = AW8624_HAPTIC_RAM_VBAT_COMP_ENABLE;
+	aw8624->ram_vbat_comp = AW8624_HAPTIC_RAM_VBAT_COMP_ENABLE;
 	mutex_unlock(&aw8624->lock);
 
 	/* f0 calibration */
@@ -2297,7 +2297,7 @@ static void aw8624_vibrator_work_routine(struct work_struct *work)
 	aw8624_haptic_stop(aw8624);
 	if (aw8624->state) {
 		if (aw8624->activate_mode == AW8624_HAPTIC_ACTIVATE_RAM_MODE) {
-			aw8624_haptic_ram_vbat_comp(aw8624, false);
+			aw8624_haptic_ram_vbat_comp(aw8624, true);
 			/* enable donei */
 			aw8624_haptic_play_effect_seq(aw8624, true);
 		} else if (aw8624->activate_mode ==
@@ -2876,8 +2876,13 @@ static int aw8624_haptics_upload_effect(struct input_dev *dev,
 			    ("%s: aw8624->effect_id=%d , aw8624->activate_mode = %d\n",
 			     __func__, aw8624->effect_id,
 			     aw8624->activate_mode);
-			data[1] = aw8624->predefined[aw8624->effect_id].play_rate_us / 1000000;	/*second data */
-			data[2] = aw8624->predefined[aw8624->effect_id].play_rate_us / 1000;	/*millisecond data */
+			if (aw8624->effect_id < aw8624->effects_count) {
+				data[1] = aw8624->predefined[aw8624->effect_id].play_rate_us / 1000000;
+				data[2] = (aw8624->predefined[aw8624->effect_id].play_rate_us / 1000) % 1000;
+			} else {
+				data[1] = 0;
+				data[2] = 20;
+			}
 			pr_debug
 			    ("%s: aw8624->predefined[aw8624->effect_id].play_rate_us/1000 = %d\n",
 			     __func__,
@@ -2980,15 +2985,13 @@ static void aw8624_haptics_set_gain_work_routine(struct work_struct *work)
 	struct aw8624 *aw8624 =
 	    container_of(work, struct aw8624, set_gain_work);
 
-	if (aw8624->new_gain >= 0x7FFF)
-		aw8624->level = 0x80;	/*128 */
-	else if (aw8624->new_gain <= 0x3FFF)
-		aw8624->level = 0x1E;	/*30 */
-	else
-		aw8624->level = (aw8624->new_gain - 16383) / 128;
-
-	if (aw8624->level < 0x1E)
-		aw8624->level = 0x1E;	/*30 */
+	if (aw8624->new_gain >= 0x7FFF) {
+		aw8624->level = 0x80;	/* 128 */
+	} else if (aw8624->new_gain == 0) {
+		aw8624->level = 0x0C;	/* 12 */
+	} else {
+		aw8624->level = 0x0C + ((u32)aw8624->new_gain * (0x80 - 0x0C)) / 0x7FFF;
+	}
 	pr_info("%s: set_gain queue work, new_gain = %x level = %x \n", __func__,
 		aw8624->new_gain, aw8624->level);
 
