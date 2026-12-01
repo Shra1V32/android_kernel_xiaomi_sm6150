@@ -697,10 +697,14 @@ static unsigned char aw8624_haptic_set_level(struct aw8624 *aw8624, int gain)
 
 static int aw8624_haptic_set_gain(struct aw8624 *aw8624, unsigned char gain)
 {
+	static unsigned long last_vbat_jiffies;
 	unsigned char comp_gain = 0;
 	if (aw8624->ram_vbat_comp == AW8624_HAPTIC_RAM_VBAT_COMP_ENABLE)
 	{
-		aw8624_haptic_get_vbat(aw8624);
+		if (!aw8624->vbat || time_after(jiffies, last_vbat_jiffies + 30 * HZ)) {
+			aw8624_haptic_get_vbat(aw8624);
+			last_vbat_jiffies = jiffies;
+		}
 		pr_debug("%s: ref %d vbat %d ", __func__, AW8624_VBAT_REFER,
 				aw8624->vbat);
 		comp_gain = gain * AW8624_VBAT_REFER / aw8624->vbat;
