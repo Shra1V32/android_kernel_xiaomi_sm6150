@@ -610,15 +610,13 @@ static int aw8624_haptic_play_go(struct aw8624 *aw8624, bool flag)
 static int aw8624_haptic_stop_delay(struct aw8624 *aw8624)
 {
 	unsigned char reg_val = 0;
-	unsigned int cnt = 100;
+	unsigned int cnt = 15;
 
 	while (cnt--) {
 		aw8624_i2c_read(aw8624, AW8624_REG_GLB_STATE, &reg_val);
-		if ((reg_val & 0x0f) == 0x00) {
+		if ((reg_val & 0x0f) == 0x00)
 			return 0;
-
-			msleep(2);
-		}
+		usleep_range(500, 800);
 		pr_debug("%s: wait for standby, reg glb_state=0x%02x\n",
 			 __func__, reg_val);
 	}
@@ -2986,18 +2984,26 @@ static int aw8624_haptics_erase(struct input_dev *dev, int effect_id)
 static void aw8624_haptics_set_gain_work_routine(struct work_struct *work)
 {
 	unsigned char comp_level = 0;
+	unsigned char new_level = 0;
 	struct aw8624 *aw8624 =
 	    container_of(work, struct aw8624, set_gain_work);
 
 	if (aw8624->new_gain >= 0x7FFF) {
-		aw8624->level = 0x80;	/* 128 */
+		new_level = 0x80;	/* 128 */
 	} else if (aw8624->new_gain == 0) {
-		aw8624->level = 0x0C;	/* 12 */
+		new_level = 0x0C;	/* 12 */
 	} else {
-		aw8624->level = 0x0C + ((u32)aw8624->new_gain * (0x80 - 0x0C)) / 0x7FFF;
+		new_level = 0x0C + ((u32)aw8624->new_gain * (0x80 - 0x0C)) / 0x7FFF;
 	}
-	pr_info("%s: set_gain queue work, new_gain = %x level = %x \n", __func__,
-		aw8624->new_gain, aw8624->level);
+
+	mutex_lock(&aw8624->lock);
+	if (new_level == aw8624->level) {
+		mutex_unlock(&aw8624->lock);
+		return;
+	}
+	aw8624->level = new_level;
+	pr_debug("%s: set_gain queue work, new_gain = %x level = %x\n", __func__,
+		 aw8624->new_gain, aw8624->level);
 
 	if (aw8624->ram_vbat_comp == AW8624_HAPTIC_RAM_VBAT_COMP_ENABLE
 		&& aw8624->vbat)
@@ -3007,10 +3013,8 @@ static void aw8624_haptics_set_gain_work_routine(struct work_struct *work)
 		comp_level = aw8624->level * AW8624_VBAT_REFER / aw8624->vbat;
 		if (comp_level > (128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN)) {
 			comp_level = 128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN;
-			pr_debug("%s: comp level limit is %d ", comp_level);
+			pr_debug("%s: comp level limit is %d ", __func__, comp_level);
 		}
-		pr_info("%s: enable vbat comp, level = %x comp level = %x", __func__,
-			   aw8624->level, comp_level);
 #ifndef CONFIG_MACH_XIAOMI_SWEET
 		aw8624_i2c_write(aw8624, AW8624_REG_DATDBG, comp_level);
 #else
@@ -3021,6 +3025,7 @@ static void aw8624_haptics_set_gain_work_routine(struct work_struct *work)
 				__func__, aw8624->vbat, AW8624_VBAT_MIN, AW8624_VBAT_REFER);
 		aw8624_i2c_write(aw8624, AW8624_REG_DATDBG, aw8624->level);
 	}
+	mutex_unlock(&aw8624->lock);
 }
 
 static void aw8624_haptics_set_gain(struct input_dev *dev, u16 gain)
