@@ -1604,8 +1604,11 @@ static void usb_psy_change_work(struct work_struct *work)
 	}
 
 	if (val.intval != POWER_SUPPLY_TYPEC_PR_SINK &&
-			val.intval != POWER_SUPPLY_TYPEC_PR_DUAL)
+			val.intval != POWER_SUPPLY_TYPEC_PR_DUAL) {
+		if (pdpm->pd_active)
+			usbpd_pd_contact(pdpm, false);
 		goto out;
+	}
 
 	ret = power_supply_get_property(pdpm->usb_psy,
 			POWER_SUPPLY_PROP_PD_ACTIVE, &val);
