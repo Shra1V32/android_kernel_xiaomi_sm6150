@@ -20,6 +20,7 @@
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/backlight.h>
+#include <linux/workqueue.h>
 #include <drm/drm_panel.h>
 #include <drm/msm_drm.h>
 
@@ -256,6 +257,9 @@ struct dsi_panel {
 
 	bool doze_enabled;
 	enum dsi_doze_mode_type doze_mode;
+	bool in_aod;
+	u32 aod_saved_bl_lvl;
+	struct delayed_work nolp_bl_delay_work;
 
 	int hbm_mode;
 	bool resend_ea;
