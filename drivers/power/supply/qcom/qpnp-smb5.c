@@ -1097,9 +1097,12 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 		rc = smblib_get_prop_usb_online(chg, val);
 		if (!val->intval) {
 			bool keep_pd_online = false;
+			u8 tc_stat = 0;
 
 			if (chg->pd_hard_reset &&
-			    chg->typec_mode != POWER_SUPPLY_TYPEC_NONE) {
+			    chg->typec_mode != POWER_SUPPLY_TYPEC_NONE &&
+			    smblib_read(chg, TYPE_C_STATE_MACHINE_STATUS_REG, &tc_stat) == 0 &&
+			    (tc_stat & TYPEC_ATTACH_DETACH_STATE_BIT)) {
 				keep_pd_online = true;
 			} else if (chg->pd_active != POWER_SUPPLY_PD_INACTIVE &&
 				   smblib_get_prop_usb_present(chg, &pval) == 0 &&
@@ -4354,15 +4357,21 @@ static void smb5_shutdown(struct platform_device *pdev)
 {
 	struct smb5 *chip = platform_get_drvdata(pdev);
 	struct smb_charger *chg = &chip->chg;
+	union power_supply_propval pval = {0, };
 
 	/* disable all interrupts */
 	smb5_disable_interrupts(chg);
+
+	/* clear OTG boost and pull down USBIN if unplugged so VBUS cannot latch across reboot */
+	smblib_masked_write(chg, DCDC_CMD_OTG_REG, OTG_EN_BIT, 0);
+	if (smblib_get_prop_usb_present(chg, &pval) == 0 && !pval.intval)
+		smblib_masked_write(chg, USB_CMD_PULLDOWN_REG,
+				EN_PULLDOWN_USB_IN_BIT, EN_PULLDOWN_USB_IN_BIT);
 
 	/* configure power role for UFP */
 	if (chg->connector_type == POWER_SUPPLY_CONNECTOR_TYPEC)
 		smblib_masked_write(chg, TYPE_C_MODE_CFG_REG,
 				TYPEC_POWER_ROLE_CMD_MASK, EN_SNK_ONLY_BIT);
-
 	/*fix PD bug.Set 0x1360 = 0x7 when shutdown*/
 	smblib_write(chg, USBIN_ADAPTER_ALLOW_CFG_REG, USBIN_ADAPTER_ALLOW_5V_TO_12V);
 
