@@ -263,7 +263,7 @@ And public attribution of xiaomi platforms(like F3 and so and)
 		vib_gain_flag = < 1 >;
 		vib_r_spare = < 0x68 >;
 		vib_bstdbg = < 0x30 0xeb 0xd4 0 0 0 >;
-		vib_effect_id_boundary = < 16 >;
+		vib_effect_id_boundary = < 10 >;
 		vib_effect_max = < 170 >;
 		vib_rtp_time = < 20 20 20 20 20 20 20 20 20 30
 				 40 50 60 70 80 90 100 110 120 130
@@ -293,23 +293,23 @@ And public attribution of xiaomi platforms(like F3 and so and)
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <12000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_1 {
-			/*MEDIUM_CLICK*/
+			/*DOUBLE CLICK*/
 			qcom,effect-id = <1>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [7e 3e];
 			qcom,wf-brake-pattern = [03 01 00 00];
-			qcom,wf-play-rate-us = <14000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_2 {
-			/*TICK / LIGHT_TICK*/
+			/*TICK*/
 			qcom,effect-id = <2>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [7e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <8000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_3 {
 			/*THUD*/
@@ -325,95 +325,47 @@ And public attribution of xiaomi platforms(like F3 and so and)
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <14000>;
+			qcom,wf-play-rate-us = <28000>;
 		};
 		wf_5 {
-			/*HEAVY_CLICK*/
+			/*HEAVY CLICK*/
 			qcom,effect-id = <5>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [7e 7e 7e];
 			qcom,wf-brake-pattern = [03 03 01 00];
-			qcom,wf-play-rate-us = <17000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_6 {
-			/*TEXTURE_TICK*/
+			/*id 6*/
 			qcom,effect-id = <6>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <6000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_7 {
-			/*LOW_TICK*/
+			/*id 7*/
 			qcom,effect-id = <7>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <11000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_8 {
-			/*QUICK_RISE*/
+			/*id 8*/
 			qcom,effect-id = <8>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <26000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 		wf_9 {
-			/*QUICK_FALL*/
+			/*id 9*/
 			qcom,effect-id = <9>;
 			qcom,wf-vmax-mv = <3600>;
 			qcom,wf-pattern = [3e 3e];
 			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <22000>;
-		};
-		wf_10 {
-			/*SLOW_RISE*/
-			qcom,effect-id = <10>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <34000>;
-		};
-		wf_11 {
-			/*SPIN*/
-			qcom,effect-id = <11>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <25000>;
-		};
-		wf_12 {
-			/*KEYBOARD_WEAK*/
-			qcom,effect-id = <12>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <7000>;
-		};
-		wf_13 {
-			/*KEYBOARD_MEDIUM*/
-			qcom,effect-id = <13>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <10000>;
-		};
-		wf_14 {
-			/*KEYBOARD_STRONG*/
-			qcom,effect-id = <14>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <13000>;
-		};
-		wf_15 {
-			/*GRANULAR_STRONG*/
-			qcom,effect-id = <15>;
-			qcom,wf-vmax-mv = <3600>;
-			qcom,wf-pattern = [3e 3e];
-			qcom,wf-brake-pattern = [02 01 00 00];
-			qcom,wf-play-rate-us = <10000>;
+			qcom,wf-play-rate-us = <20000>;
 		};
 	};
 	/* AWINIC AW8624 Haptic End */
