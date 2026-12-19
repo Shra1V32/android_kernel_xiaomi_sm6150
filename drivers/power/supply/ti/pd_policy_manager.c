@@ -1163,8 +1163,8 @@ static int usbpd_pm_fc2_charge_algo(struct usbpd_pm *pdpm)
 	pr_info("steps: %d, sw_ctrl_steps:%d, hw_ctrl_steps:%d\n", steps, sw_ctrl_steps, hw_ctrl_steps);
 	pdpm->request_voltage += steps * STEP_MV;
 
-	if (pdpm->request_voltage > pdpm->apdo_max_volt)
-		pdpm->request_voltage = pdpm->apdo_max_volt;
+	if (pdpm->request_voltage > pdpm->apdo_max_volt - PPS_VOL_HYS)
+		pdpm->request_voltage = pdpm->apdo_max_volt - PPS_VOL_HYS;
 
 	/*if (pdpm->adapter_voltage > 0
 			&& pdpm->request_voltage > pdpm->adapter_voltage + 500)
