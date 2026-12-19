@@ -993,8 +993,6 @@ static int psy_chg_set_charging_enable(struct ln8000_info *info, int val)
     return 0;
 }
 
-static void check_vac_ov_work(struct ln8000_info *info);
-
 static int psy_chg_set_present(struct ln8000_info *info, int val)
 {
     bool usb_present = (bool)val;
@@ -1004,7 +1002,6 @@ static int psy_chg_set_present(struct ln8000_info *info, int val)
         info->usb_present = usb_present;
         if (usb_present) {
             ln8000_init_device(info);
-            check_vac_ov_work(info);
         } else {
             cancel_delayed_work(&info->vac_ov_work);
             info->vac_ov_work_on = 0;
@@ -1239,7 +1236,8 @@ static void vac_ov_control_work(struct work_struct *work)
     }
 
 teminate_work:
-    ln8000_enable_vac_ov(info, 1);
+    if (!info->usb_present || info->vbus_uV <= 10000000)
+        ln8000_enable_vac_ov(info, 1);
     info->vac_ov_work_on = 0;
 }
 
@@ -1472,16 +1470,7 @@ static int ln8000_parse_dt(struct ln8000_info *info)
     if (np == NULL)
        return -EINVAL;
 
-    /* first we try to use client->irq, then resolve shared GPIO IRQ from bq2597x node, then irq_index */
-    if (info->client->irq == 0) {
-        struct device_node *bq_np = of_find_compatible_node(NULL, NULL, "ti,bq2597x-standalone");
-        if (bq_np) {
-            info->client->irq = irq_of_parse_and_map(bq_np, 0);
-            of_node_put(bq_np);
-            if (info->client->irq > 0)
-                ln_info("resolved shared charge-pump irq (%d) from bq2597x DT node\n", info->client->irq);
-        }
-    }
+    /* first we try to use client->irq, then fallback to DT irq_index property */
     if (info->client->irq == 0) {
         /* fallback to DT irq_index property */
         ret = of_property_read_u32(np, "ln8000_charger,irq_index", &prop);
