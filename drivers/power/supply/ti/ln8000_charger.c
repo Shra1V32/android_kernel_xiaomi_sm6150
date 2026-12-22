@@ -1005,6 +1005,8 @@ static int psy_chg_set_present(struct ln8000_info *info, int val)
         } else {
             cancel_delayed_work(&info->vac_ov_work);
             info->vac_ov_work_on = 0;
+            ln8000_change_opmode(info, LN8000_OPMODE_STANDBY);
+            ln8000_enable_rcp(info, 1);
         }
     }
 
@@ -1241,7 +1243,7 @@ teminate_work:
     info->vac_ov_work_on = 0;
 }
 
-static void check_vac_ov_work(struct ln8000_info *info)
+static void __maybe_unused check_vac_ov_work(struct ln8000_info *info)
 {
     u32 sys_st, fault1_st;
 
@@ -1274,7 +1276,6 @@ static irqreturn_t ln8000_interrupt_handler(int irq, void *data)
 
     ln_info("int_reg=0x%x, int_msk=0x%x, masked_int=0x%x\n", int_reg, int_msk, masked_int);
 
-    ln8000_print_regmap(info);
     LN8000_BIT_CHECK(masked_int, 7, "(INT) FAULT_INT");
     LN8000_BIT_CHECK(masked_int, 6, "(INT) NTC_PROT_INT");
     LN8000_BIT_CHECK(masked_int, 5, "(INT) CHARGE_PHASE_INT");
@@ -1329,8 +1330,6 @@ static irqreturn_t ln8000_interrupt_handler(int irq, void *data)
     if (masked_int & LN8000_MASK_TIMER_INT) { /* TIMER_INT */
         ln_info("Watchdog timer has expired(wdt_fault=%d)\n", info->wdt_fault);
     }
-
-    check_vac_ov_work(info);
 
     return IRQ_HANDLED;
 }
@@ -1714,6 +1713,11 @@ static void ln8000_shutdown(struct i2c_client *client)
 static int ln8000_suspend(struct device *dev)
 {
     struct ln8000_info *info = dev_get_drvdata(dev);
+    u32 int_reg;
+
+    cancel_delayed_work_sync(&info->vac_ov_work);
+    info->vac_ov_work_on = 0;
+    ln8000_read_int_value(info, &int_reg);
 
     if (device_may_wakeup(dev) && info->irq_registered && info->client->irq)
         enable_irq_wake(info->client->irq);
