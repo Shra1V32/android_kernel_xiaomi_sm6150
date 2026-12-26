@@ -195,6 +195,7 @@ struct usbpd_pm {
 
 	bool	pd_active;
 	bool	pps_supported;
+	bool	cp_done_session;
 
 	int	request_voltage;
 	int	request_current;
