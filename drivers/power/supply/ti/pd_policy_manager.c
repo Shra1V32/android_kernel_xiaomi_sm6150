@@ -1221,8 +1221,7 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		pdpm->is_temp_out_fc2_range = pd_disable_cp_by_jeita_status(pdpm);
 		pr_info("is_temp_out_fc2_range:%d\n", pdpm->is_temp_out_fc2_range);
 
-		if (ln8000_is_valid)
-			pd_get_batt_capacity(pdpm, &capacity);
+		pd_get_batt_capacity(pdpm, &capacity);
 		effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
 
 		if (effective_fcc_val > 0) {
@@ -1234,14 +1233,24 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			pr_info("curr_ibus_lmt:%d\n", curr_ibus_lmt);
 		}
 
-		if (pdpm->cp.vbat_volt < pm_config.min_vbat_for_cp) {
-			pr_info("batt_volt %d, waiting...\n", pdpm->cp.vbat_volt);
-		} else if (pdpm->cp.vbat_volt > pm_config.bat_volt_lp_lmt - 50 || (capacity > 89 && ln8000_is_valid)) {
-			pr_info("batt_volt %d or capacity is too high for cp, charging with switch charger\n",
-					pdpm->cp.vbat_volt);
+		if (pdpm->cp_done_session || capacity >= 90) {
+			pr_info("cp handoff latched (cap=%d, done=%d), staying on switch charger\n",
+					capacity, pdpm->cp_done_session);
+			pdpm->cp_done_session = true;
+			recover = false;
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
-			if (pm_config.bat_volt_lp_lmt < BAT_VOLT_LOOP_LMT)
+		} else if (pdpm->cp.vbat_volt < pm_config.min_vbat_for_cp) {
+			pr_info("batt_volt %d, waiting...\n", pdpm->cp.vbat_volt);
+		} else if (pdpm->cp.vbat_volt > pm_config.bat_volt_lp_lmt - 50) {
+			pr_info("batt_volt %d (cap=%d) is too high for cp, charging with switch charger\n",
+					pdpm->cp.vbat_volt, capacity);
+			if (capacity >= 85) {
+				pdpm->cp_done_session = true;
+				recover = false;
+			} else if (pm_config.bat_volt_lp_lmt < BAT_VOLT_LOOP_LMT) {
 				recover = true;
+			}
+			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
 		} else if (!pd_get_bms_digest_verified(pdpm)) {
 			pr_info("bms digest is not verified, waiting...\n");
 		} else if (pdpm->is_temp_out_fc2_range
@@ -1402,12 +1411,22 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			break;
 		} else if (ret == PM_ALGO_RET_OTHER_FAULT || ret == PM_ALGO_RET_TAPER_DONE) {
 			pr_info("Move to switch charging:%d\n", ret);
+			if (ret == PM_ALGO_RET_TAPER_DONE)
+				pdpm->cp_done_session = true;
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
 			break;
 		} else if (ret == PM_ALGO_RET_CHG_DISABLED) {
-			pr_info("Move to switch charging, will try to recover flash charging:%d\n",
-					ret);
-			recover = true;
+			pd_get_batt_capacity(pdpm, &capacity);
+			if (capacity >= 85) {
+				pr_info("CP disabled at cap=%d%%, latching switch charger handoff\n",
+						capacity);
+				pdpm->cp_done_session = true;
+				recover = false;
+			} else {
+				pr_info("Move to switch charging, will try to recover flash charging:%d\n",
+						ret);
+				recover = true;
+			}
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
 			break;
 		} else if (ret == PM_ALGO_RET_SLOWLY_CHARGING) {
@@ -1516,6 +1535,7 @@ static void usbpd_pm_disconnect(struct usbpd_pm *pdpm)
 		vote(pdpm->fcc_votable, BQ_TAPER_FCC_VOTER,
 				false, 0);
 	pdpm->pps_supported = false;
+	pdpm->cp_done_session = false;
 	pdpm->jeita_triggered = false;
 	pdpm->is_temp_out_fc2_range = false;
 	pdpm->apdo_selected_pdo = 0;
