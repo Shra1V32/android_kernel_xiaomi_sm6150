@@ -2119,7 +2119,10 @@ static void __migrate_hrtimers(unsigned int scpu, bool remove_pinned)
 	 * not wakeup ksoftirqd (and acquire the pi-lock) while
 	 * holding the cpu_base lock
 	 */
-	local_bh_disable();
+	bool bh_disabled = !in_interrupt();
+
+	if (bh_disabled)
+		local_bh_disable();
 	local_irq_save(flags);
 	old_base = &per_cpu(hrtimer_bases, scpu);
 	new_base = this_cpu_ptr(&hrtimer_bases);
@@ -2147,7 +2150,8 @@ static void __migrate_hrtimers(unsigned int scpu, bool remove_pinned)
 	/* Check, if we got expired work to do */
 	__hrtimer_peek_ahead_timers();
 	local_irq_restore(flags);
-	local_bh_enable();
+	if (bh_disabled)
+		local_bh_enable();
 }
 
 int hrtimers_dead_cpu(unsigned int scpu)
