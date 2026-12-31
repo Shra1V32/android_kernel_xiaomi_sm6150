@@ -638,6 +638,16 @@
 			label = "dfps_data_region";
 		};
 
+		ramoops: ramoops@b0000000 {
+			compatible = "removed-dma-pool", "ramoops";
+			no-map;
+			reg = <0 0xb0000000 0 0x400000>;
+			record-size = <0x00200000>;
+			console-size = <0x00200000>;
+			ecc-size = <0x10>;
+			max-reason = <0x4>;
+		};
+
 		/* global autoconfigured region for contiguous allocations */
 		linux,cma {
 			compatible = "shared-dma-pool";
