@@ -6803,11 +6803,10 @@ void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 		vote(chg->awake_votable, PL_DELAY_VOTER, false, 0);
 		if (chg->use_bq_pump)
 			vote(chg->usb_icl_votable, MAIN_CHG_VOTER, false, 0);
-		smblib_masked_write(chg, USB_CMD_PULLDOWN_REG,
-				EN_PULLDOWN_USB_IN_BIT, EN_PULLDOWN_USB_IN_BIT);
 		if (chg->typec_mode == POWER_SUPPLY_TYPEC_NONE ||
 		    smblib_get_prop_typec_mode(chg) == POWER_SUPPLY_TYPEC_NONE) {
 			smblib_request_dpdm(chg, false);
+			smblib_update_usb_type(chg);
 			chg->pd_hard_reset = false;
 			chg->pd_active = POWER_SUPPLY_PD_INACTIVE;
 			chg->real_charger_type = POWER_SUPPLY_TYPE_UNKNOWN;
@@ -6955,15 +6954,12 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 
 		/* clear chg_awake wakeup source when charger is absent */
 		vote(chg->awake_votable, CHG_AWAKE_VOTER, false, 0);
-		smblib_masked_write(chg, USB_CMD_PULLDOWN_REG,
-				EN_PULLDOWN_USB_IN_BIT, EN_PULLDOWN_USB_IN_BIT);
+		smblib_update_usb_type(chg);
 		if (chg->typec_mode == POWER_SUPPLY_TYPEC_NONE ||
 		    smblib_get_prop_typec_mode(chg) == POWER_SUPPLY_TYPEC_NONE) {
 			chg->pd_hard_reset = false;
 			chg->pd_active = POWER_SUPPLY_PD_INACTIVE;
 			chg->real_charger_type = POWER_SUPPLY_TYPE_UNKNOWN;
-		} else {
-			smblib_update_usb_type(chg);
 		}
 	}
 
