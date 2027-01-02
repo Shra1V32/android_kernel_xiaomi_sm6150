@@ -4492,6 +4492,12 @@ int smblib_get_prop_usb_online(struct smb_charger *chg,
 		}
 	}
 
+	rc = smblib_get_prop_usb_present(chg, &pval);
+	if (rc == 0 && !pval.intval) {
+		val->intval = false;
+		return 0;
+	}
+
 	rc = smblib_read(chg, POWER_PATH_STATUS_REG, &stat);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't read POWER_PATH_STATUS rc=%d\n",
@@ -6968,6 +6974,8 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 						!vbus_rising, 0);
 
 	power_supply_changed(chg->usb_psy);
+	if (!vbus_rising && chg->batt_psy)
+		power_supply_changed(chg->batt_psy);
 	if (chg->dual_role)
 		dual_role_instance_changed(chg->dual_role);
 	smblib_dbg(chg, PR_OEM, "IRQ: usbin-plugin %s\n",
