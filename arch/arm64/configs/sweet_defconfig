@@ -6114,7 +6114,8 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
 #
 CONFIG_NOMOUNT=y
 # cos-sweet: match Spiteful stability (no 4.14 MGLRU panics, no QHEE mem-prot hyp resets)
-# CONFIG_LRU_GEN is not set
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
 # CONFIG_QCOM_QHEE_ENABLE_MEM_PROTECTION is not set
 # CONFIG_QCOM_CPUSS_DUMP is not set
 # CONFIG_QCOM_MEMORY_DUMP_V2 is not set
